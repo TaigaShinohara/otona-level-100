@@ -21,10 +21,11 @@ data class Question(
 )
 
 /**
- * Question pool: 424 base questions (v0.20.0: +100 again, 20 per category, all
- * built from primary sources per docs/問題生成プロンプト_他エージェント用.md)
- * plus 24 seasonal ones in [seasonal]. The full product targets ~600 P0
- * questions.
+ * Question pool: 424 base questions across 11 categories (v0.21.0: six new
+ * categories at 20 each — デジタル・ネット／防災・安全／食べ物・グルメ／
+ * ことわざ／健康・医療／地理・旅 — all built from primary sources per
+ * docs/問題生成プロンプト_他エージェント用.md) plus 24 seasonal ones in
+ * [seasonal]. The full product targets ~600 P0 questions.
  */
 object Questions {
     val all: List<Question> = listOf(
