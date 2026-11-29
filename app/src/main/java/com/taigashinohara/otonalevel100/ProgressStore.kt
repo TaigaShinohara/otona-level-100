@@ -70,7 +70,13 @@ class ProgressStore(context: Context) {
     private fun confirmIdSet(): Set<String> =
         prefs.getString("confirm_ids", "")?.split(",")?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
 
-    fun isConfirm(id: String): Boolean = confirmIdSet().contains(id)
+    fun confirmationIds(): Set<String> = confirmIdSet()
+
+    fun isConfirm(id: String): Boolean = id in confirmIdSet()
+
+    var lastSpotCheckDay: Long
+        get() = prefs.getLong("last_spot_check_day", Long.MIN_VALUE)
+        set(v) = prefs.edit().putLong("last_spot_check_day", v).apply()
 
     fun setConfirm(id: String, on: Boolean) {
         val set = confirmIdSet().toMutableSet()
@@ -94,15 +100,16 @@ class ProgressStore(context: Context) {
         val xp: Int,
         val streak: Int,
         val startXp: Int,
-        val mode: Int, // 0 daily, 1 weak-only, 2 due-review
+        val mode: Int, // 0 daily, 1 weak-only, 2 due-review, 3 genre
         val answered: Boolean,
         val chosen: Int, // shuffled choice index, or card: 1 remembered / 0 not; -1 none
         val counted: Boolean,
         // Result-screen growth (v0.17.0): graduated count per category at
         // session start (Questions.categories order), and per-item results
-        // as a "101.." string aligned with items.
+        // as a "101-.." string aligned with items (a hyphen is a skip).
         val startGrads: List<Int> = emptyList(),
-        val results: String = ""
+        val results: String = "",
+        val startLevel: Int? = null
     )
 
     fun saveSession(s: SavedSession) {
@@ -114,6 +121,7 @@ class ProgressStore(context: Context) {
             .putBoolean("s_counted", s.counted)
             .putString("s_startGrads", s.startGrads.joinToString(","))
             .putString("s_results", s.results)
+            .putInt("s_startLevel", s.startLevel ?: 0)
             .apply()
     }
 
@@ -135,7 +143,8 @@ class ProgressStore(context: Context) {
             prefs.getBoolean("s_answered", false), prefs.getInt("s_chosen", -1),
             prefs.getBoolean("s_counted", false),
             prefs.getString("s_startGrads", "")?.split(",")?.mapNotNull { it.toIntOrNull() } ?: emptyList(),
-            prefs.getString("s_results", "") ?: ""
+            prefs.getString("s_results", "") ?: "",
+            prefs.getInt("s_startLevel", 0).takeIf { it in 1..LevelSystem.MAX_LEVEL }
         )
     }
 
@@ -144,7 +153,7 @@ class ProgressStore(context: Context) {
             .remove("s_items").remove("s_index").remove("s_correct").remove("s_xp")
             .remove("s_streak").remove("s_startXp").remove("s_mode")
             .remove("s_answered").remove("s_chosen").remove("s_counted")
-            .remove("s_startGrads").remove("s_results")
+            .remove("s_startGrads").remove("s_results").remove("s_startLevel")
             .apply()
     }
 

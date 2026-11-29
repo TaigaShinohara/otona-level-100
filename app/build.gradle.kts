@@ -19,15 +19,15 @@ val hasPersistentSigning = signingPropsFile.exists() &&
 
 android {
     namespace = "com.taigashinohara.otonalevel100"
-    compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.taigashinohara.otonalevel100"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 25
-        versionName = "0.21.0"
+        targetSdk = 36
+        versionCode = 26
+        versionName = "0.21.1"
     }
 
     signingConfigs {
@@ -61,7 +61,8 @@ android {
                 // On the build VM, Java cannot download Robolectric's
                 // android-all at runtime (TLS is intercepted), so use the
                 // pre-fetched copy under .local/ when it exists.
-                val roboDeps = rootProject.file(".local/robolectric-deps")
+                val roboDeps = rootProject.file(
+                    providers.gradleProperty("robolectricDependencyDir").getOrElse(".local/robolectric-deps"))
                 if (roboDeps.exists()) {
                     it.systemProperty("robolectric.offline", "true")
                     it.systemProperty("robolectric.dependency.dir", roboDeps.absolutePath)
@@ -93,8 +94,9 @@ tasks.register("writeTestClasspath") {
 }
 
 dependencies {
+    implementation("androidx.activity:activity:1.10.1")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.35.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-junit-rule:1.35.0")
 }
