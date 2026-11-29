@@ -140,17 +140,36 @@ class UiVerificationTest {
             java.time.Instant.parse("2026-11-29T08:00:00Z").toEpochMilli())
         val activity = launch()
         assertTrue(texts(activity).contains("今日は何の日"))
-        val start = requireNotNull(findButton(activity, "今日の5問をはじめる"))
-        val bounds = Rect()
-        assertTrue(start.getGlobalVisibleRect(bounds))
-        assertEquals(start.height, bounds.height())
+        assertButtonFullyVisible(activity, "今日の5問をはじめる")
         click(activity, "今日の5問をはじめる")
         click(activity, "ホーム")
-        val resume = requireNotNull(findButton(activity, "つづきから（1問目）"))
-        assertTrue(resume.getGlobalVisibleRect(bounds))
-        assertEquals(resume.height, bounds.height())
+        assertButtonFullyVisible(activity, "つづきから（1問目）")
         assertFalse(texts(activity).any { it.contains("季節の1問 入り") })
         capture(activity, "home-resume")
+    }
+
+    @Test
+    fun homeStartAndResumeStayVisibleAtMaximumFontScale() {
+        val previous = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val activity = launch()
+            assertEquals(2f, activity.resources.configuration.fontScale, 0.01f)
+            assertButtonFullyVisible(activity, "今日の5問をはじめる")
+            click(activity, "今日の5問をはじめる")
+            click(activity, "ホーム")
+            assertButtonFullyVisible(activity, "つづきから（1問目）")
+            capture(activity, "home-font200")
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
+        }
+    }
+
+    private fun assertButtonFullyVisible(activity: MainActivity, text: String) {
+        val button = requireNotNull(findButton(activity, text))
+        val bounds = Rect()
+        assertTrue("$text is outside the viewport", button.getGlobalVisibleRect(bounds))
+        assertEquals("$text is clipped", button.height, bounds.height())
     }
 
     @Test

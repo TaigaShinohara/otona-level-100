@@ -548,7 +548,8 @@ class MainActivity : ComponentActivity() {
         } else {
             panel.addView(label("あと正解 約 ${approxQuestionsLeft(xp)} 問 でレベルアップ", sizeBody, Color.WHITE))
         }
-        col.addView(panel)
+        val leadWithActions = resources.configuration.fontScale > 1.3f
+        if (!leadWithActions) col.addView(panel)
         if (saved != null && !saved.counted && saved.index < saved.items.size) {
             val resume = primaryButton("つづきから（${saved.index + 1}問目）") { resumeSavedSession() }
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -569,6 +570,8 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener { requestSession(0, size = 3) }
             })
         }
+
+        if (leadWithActions) col.addView(panel)
 
         val shelfPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
