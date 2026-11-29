@@ -631,7 +631,74 @@ class CategoryIconDrawable(private val kind: Int, private val accent: Int) : Dra
                 canvas.drawRect(cx - 3.5f * u, cy - 8 * u, cx + 3.5f * u, cy + 12 * u, p)
                 canvas.drawCircle(cx, cy + 20 * u, 4 * u, p)
             }
-            else -> { // 社会: yen coin
+            4 -> { // 社会: yen coin
+                canvas.drawCircle(cx, cy, 32 * u, p)
+                p.color = accent
+                p.textAlign = Paint.Align.CENTER
+                p.typeface = Typeface.DEFAULT_BOLD
+                p.textSize = 56 * u
+                val fm = p.fontMetrics
+                canvas.drawText("¥", cx, cy - (fm.ascent + fm.descent) / 2, p)
+            }
+            5 -> { // デジタル: smartphone
+                canvas.drawRoundRect(RectF(cx - 20 * u, cy - 34 * u, cx + 20 * u, cy + 34 * u), 7 * u, 7 * u, p)
+                p.color = accent
+                canvas.drawRect(cx - 13 * u, cy - 24 * u, cx + 13 * u, cy + 16 * u, p)
+                canvas.drawCircle(cx, cy + 25 * u, 4.5f * u, p)
+            }
+            6 -> { // 防災: shield with a check
+                val shield = Path()
+                shield.moveTo(cx, cy - 36 * u)
+                shield.lineTo(cx + 30 * u, cy - 24 * u)
+                shield.lineTo(cx + 30 * u, cy + 2 * u)
+                shield.cubicTo(cx + 30 * u, cy + 24 * u, cx + 16 * u, cy + 32 * u, cx, cy + 38 * u)
+                shield.cubicTo(cx - 16 * u, cy + 32 * u, cx - 30 * u, cy + 24 * u, cx - 30 * u, cy + 2 * u)
+                shield.lineTo(cx - 30 * u, cy - 24 * u)
+                shield.close()
+                canvas.drawPath(shield, p)
+                p.color = accent
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 8 * u
+                p.strokeCap = Paint.Cap.ROUND
+                p.strokeJoin = Paint.Join.ROUND
+                val check = Path()
+                check.moveTo(cx - 14 * u, cy - 2 * u)
+                check.lineTo(cx - 4 * u, cy + 9 * u)
+                check.lineTo(cx + 16 * u, cy - 14 * u)
+                canvas.drawPath(check, p)
+                p.style = Paint.Style.FILL
+            }
+            7 -> { // 食べ物: rice bowl
+                canvas.drawRect(cx - 34 * u, cy - 16 * u, cx + 34 * u, cy - 8 * u, p)
+                canvas.drawArc(RectF(cx - 34 * u, cy - 38 * u, cx + 34 * u, cy + 30 * u), 0f, 180f, false, p)
+                canvas.drawRect(cx - 14 * u, cy + 26 * u, cx + 14 * u, cy + 33 * u, p)
+                p.color = accent
+                canvas.drawRect(cx - 34 * u, cy - 2 * u, cx + 34 * u, cy + 4 * u, p)
+            }
+            8 -> { // ことわざ: the glyph 言 in white
+                p.textAlign = Paint.Align.CENTER
+                p.typeface = Typeface.DEFAULT_BOLD
+                p.textSize = 62 * u
+                val fm = p.fontMetrics
+                canvas.drawText("言", cx, cy - (fm.ascent + fm.descent) / 2, p)
+            }
+            9 -> { // 健康: medical cross
+                canvas.drawRect(cx - 11 * u, cy - 32 * u, cx + 11 * u, cy + 32 * u, p)
+                canvas.drawRect(cx - 32 * u, cy - 11 * u, cx + 32 * u, cy + 11 * u, p)
+            }
+            10 -> { // 地理: map pin
+                val pin = Path()
+                pin.moveTo(cx, cy + 38 * u)
+                pin.cubicTo(cx - 4 * u, cy + 18 * u, cx - 30 * u, cy + 6 * u, cx - 30 * u, cy - 12 * u)
+                pin.cubicTo(cx - 30 * u, cy - 30 * u, cx - 16 * u, cy - 38 * u, cx, cy - 38 * u)
+                pin.cubicTo(cx + 16 * u, cy - 38 * u, cx + 30 * u, cy - 30 * u, cx + 30 * u, cy - 12 * u)
+                pin.cubicTo(cx + 30 * u, cy + 6 * u, cx + 4 * u, cy + 18 * u, cx, cy + 38 * u)
+                pin.close()
+                canvas.drawPath(pin, p)
+                p.color = accent
+                canvas.drawCircle(cx, cy - 13 * u, 11 * u, p)
+            }
+            else -> { // fallback: yen coin
                 canvas.drawCircle(cx, cy, 32 * u, p)
                 p.color = accent
                 p.textAlign = Paint.Align.CENTER

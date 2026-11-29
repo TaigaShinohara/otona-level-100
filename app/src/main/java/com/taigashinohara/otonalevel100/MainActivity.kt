@@ -164,7 +164,13 @@ class MainActivity : Activity() {
             Color.rgb(0xFF, 0x86, 0xD0), // マナー pink
             Color.rgb(0xA5, 0x60, 0xF5), // 漢字 purple
             Color.rgb(0xFF, 0x96, 0x00), // 標識 orange
-            Color.rgb(0x12, 0xA5, 0x94)) // 社会 teal (was brand green; navy is the brand now)
+            Color.rgb(0x12, 0xA5, 0x94), // 社会 teal (was brand green; navy is the brand now)
+            Color.rgb(0x4C, 0x6F, 0xFF), // デジタル indigo (v0.21.0)
+            Color.rgb(0xEF, 0x53, 0x50), // 防災 red
+            Color.rgb(0x7C, 0xB3, 0x42), // 食べ物 leaf green
+            Color.rgb(0x8D, 0x6E, 0x63), // ことわざ brown
+            Color.rgb(0xFF, 0xCA, 0x28), // 健康 amber
+            Color.rgb(0x26, 0xC6, 0xDA)) // 地理 cyan
         init {
             if (dark) {
                 bgTop = Color.rgb(0x0D, 0x15, 0x24)
