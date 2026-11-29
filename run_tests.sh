@@ -16,6 +16,10 @@ fi
 ./build.sh :app:assembleDebug :app:compileDebugUnitTestKotlin :app:writeTestClasspath
 
 # Classpath notes:
+# - the AGP-generated R.jar (processDebugResources) must be present:
+#   library R classes (e.g. androidx.lifecycle.runtime.R$id, referenced by
+#   ComponentActivity since the app moved to androidx.activity) are NOT in
+#   the AAR classes.jar files extracted below;
 # - the AGP-generated test_config.properties directory must be present or
 #   Robolectric cannot find the merged manifest/resources;
 # - the SDK stub android.jar goes LAST: JUnit parses @Config defaults in the
@@ -40,7 +44,7 @@ for e in "${ENTRIES[@]}"; do
   fi
 done
 ROOT="$PWD"
-CP="$ROOT/app/build/tmp/kotlin-classes/debug:$ROOT/app/build/tmp/kotlin-classes/debugUnitTest:$ROOT/app/build/intermediates/unit_test_config_directory/debugUnitTest/generateDebugUnitTestConfig/out:$RAW_CP$AAR_JARS:$ANDROID_HOME/platforms/android-36/android.jar"
+CP="$ROOT/app/build/tmp/kotlin-classes/debug:$ROOT/app/build/tmp/kotlin-classes/debugUnitTest:$ROOT/app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug/processDebugResources/R.jar:$ROOT/app/build/intermediates/unit_test_config_directory/debugUnitTest/generateDebugUnitTestConfig/out:$RAW_CP$AAR_JARS:$ANDROID_HOME/platforms/android-36/android.jar"
 export JAVA_HOME=~/workspace/tools/jdk21
 # Robolectric resolves the merged manifest/resource paths from
 # test_config.properties relative to the working directory, so — exactly
