@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- All data stays on the device. The only permission is VIBRATE, used
-         for the celebration haptics (v0.13.0). -->
+    <!-- Haptics for correct answers and milestones. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="オトナレベル100"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity

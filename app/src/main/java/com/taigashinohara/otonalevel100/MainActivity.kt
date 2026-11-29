@@ -1,7 +1,10 @@
 package com.taigashinohara.otonalevel100
 
 import android.animation.ValueAnimator
-import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -14,11 +17,15 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import java.time.LocalDate
 import kotlin.random.Random
 
@@ -120,7 +127,7 @@ import kotlin.random.Random
  * category units, green/red tint feedback banners, night-theme dark mode.
  * Logic (XP, Leitner, sessions) is unchanged from v0.3.3.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
     // ---------- Palette: Midnight + Gold (v0.10.0, ART_DIRECTION v2.1) ----------
     // Chunky Duolingo-style shapes and bold type, recoloured at the user's
@@ -145,7 +152,7 @@ class MainActivity : Activity() {
         val tabSelBg: Int
         val tabSelText: Int
         val yellow = Color.rgb(0xC9, 0xA8, 0x6A)
-        val yellowText = Color.rgb(0x6B, 0x55, 0x18)
+        val yellowText = Color.rgb(0x2F, 0x23, 0x0D)
         val correctBg: Int
         val correctBorder: Int
         val correctText: Int
@@ -208,14 +215,14 @@ class MainActivity : Activity() {
                 tabSelText = Color.rgb(0x8C, 0x6D, 0x1F)
                 correctBg = Color.rgb(0xD7, 0xFF, 0xB8)
                 correctBorder = Color.rgb(0x58, 0xCC, 0x02)
-                correctText = Color.rgb(0x58, 0xA7, 0x00)
+                correctText = Color.rgb(0x2D, 0x58, 0x09)
                 wrongBgC = Color.rgb(0xFF, 0xDF, 0xE0)
                 wrongBorder = Color.rgb(0xFF, 0x4B, 0x4B)
-                wrongText = Color.rgb(0xEA, 0x2B, 0x2B)
+                wrongText = Color.rgb(0xA6, 0x1B, 0x28)
                 chipBg = Color.rgb(0xEC, 0xEE, 0xF3)
                 chipText = Color.rgb(0x8C, 0x6D, 0x1F)
                 goldText = Color.rgb(0x6B, 0x55, 0x18)
-                feedbackSub = Color.rgb(0x77, 0x77, 0x77)
+                feedbackSub = Color.rgb(0x57, 0x57, 0x57)
             }
         }
     }
@@ -247,18 +254,23 @@ class MainActivity : Activity() {
     private var sXp = 0
     private var sStreak = 0
     private var sStartXp = 0
+    private var sStartLevel = 1
     private var sMode = 0 // 0 daily, 1 weak-only, 2 due-review, 3 genre challenge
     private var sAnswered = false
     private var sChosen = -1
     private var sCounted = false
     // Result-screen growth (v0.17.0): per-item correctness and the
     // per-category graduated counts as they were when the session started.
-    private var sResults: BooleanArray = BooleanArray(0)
+    private var sResults = CharArray(0)
     private var sStartGrads: List<Int> = emptyList()
-    private var inQuestionPhase = false
+    private var showingResult = false
+    private val backToHome = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = showScreen(0)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, backToHome)
         val root = FrameLayout(this)
         root.addView(buildBackground(), FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -297,8 +309,14 @@ class MainActivity : Activity() {
         // titles were sliding under the status bar). The background stays
         // full-bleed; only the content column takes the insets.
         column.setOnApplyWindowInsetsListener { v, insets ->
-            v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val edges = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                v.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
             insets
         }
         root.requestApplyInsets()
@@ -376,28 +394,15 @@ class MainActivity : Activity() {
     private fun reduceMotion(): Boolean =
         Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
-    private fun onTabClicked(index: Int) {
-        // v0.9.0 (user report): tabs must work even mid-session. The session is
-        // persisted after every step, so leaving it via a tab keeps it
-        // resumable from Home. Tab taps never discard a session implicitly —
-        // it is cleared only by explicit actions (the result screen's home
-        // button, or Home's "やめて、今日の5問をはじめる").
-        showScreen(index)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        when {
-            inQuestionPhase -> showScreen(0)
-            store.hasSession() -> { store.clearSession(); showScreen(0) }
-            else -> super.onBackPressed()
-        }
-    }
+    private fun onTabClicked(index: Int) = showScreen(index)
 
     private fun showScreen(index: Int) {
-        inQuestionPhase = false
+        if (showingResult) store.clearSession()
+        showingResult = false
+        backToHome.isEnabled = index != 0
         tabButtons.forEachIndexed { i, b ->
             val selected = i == index
+            b.isSelected = selected
             b.setTextColor(if (selected) pal.tabSelText else grey)
             b.setCompoundDrawablesWithIntrinsicBounds(
                 TabIconDrawable(i, if (selected) pal.tabSelText else grey), null, null, null)
@@ -426,7 +431,8 @@ class MainActivity : Activity() {
         // UX3-04: the question/result bars used to fall back to midnight).
         fillTop: Int = pal.yellow,
         fillBottom: Int = pal.yellow,
-        trackColor: Int = pal.track
+        trackColor: Int = pal.track,
+        private val levelLabel: TextView? = null,
     ) {
         val root = FrameLayout(this@MainActivity).apply {
             background = GradientDrawable().apply {
@@ -443,6 +449,12 @@ class MainActivity : Activity() {
             root.layoutParams = lp
         }
         fun describe(text: String) { root.contentDescription = text }
+
+        fun describeLevel(level: Int, questionsLeft: Int) {
+            levelLabel?.text = "Lv. $level"
+            describe(if (level == LevelSystem.MAX_LEVEL) "レベル$level。最高レベル到達"
+                else "レベル$level。次のレベルまであと約${questionsLeft}問")
+        }
         fun set(progress: Int) {
             val p = progress.coerceIn(0, 100)
             root.post {
@@ -480,7 +492,6 @@ class MainActivity : Activity() {
         val today = ProgressStore.today()
         val doneToday = store.lastDailyDay == today
         val saved = store.loadSession()
-        val resumable = saved != null && saved.index < saved.items.size
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -529,7 +540,7 @@ class MainActivity : Activity() {
         panel.addView(label("Lv. $level", sizeHero, Color.WHITE, bold = true))
         panel.addView(label(LevelSystem.titleForLevel(level), sizeHead, Color.WHITE, bold = true))
         val bar = LevelBar(fillTop = pal.yellow, fillBottom = pal.yellow, trackColor = pal.greenDark)
-        bar.describe("レベル$level。次のレベルまであと約${approxQuestionsLeft(xp)}問")
+        bar.describeLevel(level, approxQuestionsLeft(xp))
         bar.set(LevelSystem.progressInLevel(xp, store.levelFloor))
         panel.addView(bar.root)
         if (level >= LevelSystem.MAX_LEVEL) {
@@ -537,8 +548,37 @@ class MainActivity : Activity() {
         } else {
             panel.addView(label("あと正解 約 ${approxQuestionsLeft(xp)} 問 でレベルアップ", sizeBody, Color.WHITE))
         }
+        col.addView(panel)
+        if (saved != null && !saved.counted && saved.index < saved.items.size) {
+            val resume = primaryButton("つづきから（${saved.index + 1}問目）") { resumeSavedSession() }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = dp(16)
+            col.addView(resume, lp)
+            col.addView(secondaryButton("今日の5問を新しくはじめる") { requestSession(0) })
+        } else {
+            val start = primaryButton(if (doneToday) "おかわり5問" else "今日の5問をはじめる") { requestSession(0) }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = dp(16)
+            col.addView(start, lp)
+            col.addView(Button(this).apply {
+                text = if (doneToday) "かるく おかわり3問" else "かるく3問で はじめる"
+                textSize = sizeBody
+                setTextColor(grey)
+                background = null
+                minHeight = dp(48)
+                setOnClickListener { requestSession(0, size = 3) }
+            })
+        }
+
+        val shelfPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), dp(20))
+            background = accentDrawable(dp(24).toFloat(), pal.green)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) }
+        }
         val nextOwl = OwlGrowth.nextStageLevel(level)
-        panel.addView(label(when {
+        shelfPanel.addView(label(when {
             owlStage >= 4 -> "フクロウ：${OwlGrowth.stageName(owlStage, owlPath)}（最終形）"
             OwlGrowth.canBranch(level) && owlPath == OwlGrowth.PATH_NONE ->
                 "フクロウ：${OwlGrowth.stageName(owlStage, owlPath)}（タップで進化の方向を選べます）"
@@ -584,14 +624,14 @@ class MainActivity : Activity() {
             }
         }
         val owlLp = FrameLayout.LayoutParams(dp(76), dp(86))
-        owlLp.gravity = Gravity.BOTTOM or Gravity.RIGHT
-        owlLp.rightMargin = dp(14)
+        owlLp.gravity = Gravity.BOTTOM or Gravity.END
+        owlLp.marginEnd = dp(14)
         owlLp.bottomMargin = dp(3)
         scene.addView(sceneOwl, owlLp)
         val sceneLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(184))
         sceneLp.topMargin = dp(14)
-        panel.addView(scene, sceneLp)
-        col.addView(panel)
+        shelfPanel.addView(scene, sceneLp)
+        col.addView(shelfPanel)
 
         // Seasonal card (v0.15.0): shown only while a calendar event is
         // active — the calendar supplies the reason to open the app, and
@@ -619,43 +659,12 @@ class MainActivity : Activity() {
             seasonHead.addView(seasonChip, chipLp)
             seasonCard.addView(seasonHead)
             seasonCard.addView(label(ev.note, sizeBody, pal.textMain))
-            seasonCard.addView(label("今日の5問に 季節の1問 入り", sizeSmall, seasonAccent, bold = true))
             val slp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             slp.topMargin = dp(16)
             col.addView(seasonCard, slp)
         }
 
-        if (resumable && saved != null) {
-            val resume = primaryButton("つづきから（${saved.index + 1}問目）") { resumeSavedSession() }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
-            lp.topMargin = dp(24)
-            col.addView(resume, lp)
-            val fresh = Button(this).apply {
-                text = "やめて、今日の5問をはじめる"
-                textSize = sizeBody
-                setTextColor(grey)
-                background = null
-                setOnClickListener { store.clearSession(); startSession(0) }
-            }
-            col.addView(fresh)
-        } else {
-            val start = primaryButton(if (doneToday) "おかわり5問" else "今日の5問をはじめる") { startSession(0) }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
-            lp.topMargin = dp(24)
-            col.addView(start, lp)
-            if (doneToday) col.addView(label("今日の分は完了しています。おかわりは自由です", sizeSmall, grey))
-            // v0.18.0 (design review 案4): a light 3-question set for low-
-            // energy days — a small door is better than a closed one.
-            val light = Button(this).apply {
-                text = if (doneToday) "かるく おかわり3問" else "かるく3問で はじめる"
-                textSize = sizeBody
-                setTextColor(grey)
-                background = null
-                setOnClickListener { startSession(0, size = 3) }
-            }
-            col.addView(light)
-        }
         // Evolution-path choice (v0.14.0): appears at the branch level; it
         // stays visible until a path is picked, then the mascot tap toggles
         // it so the user can change their mind.
@@ -685,7 +694,8 @@ class MainActivity : Activity() {
                     setOnClickListener { store.evolutionPath = pathOpt; showScreen(0) }
                 }
                 opt.addView(MascotView(this, previewStage, pathOpt, level), LinearLayout.LayoutParams(dp(64), dp(72)))
-                opt.addView(label(if (selected) "$name（選択中）" else name, sizeBody, pal.textMain, bold = true))
+                opt.addView(label(if (selected) "$name（選択中）" else name, sizeBody,
+                        if (selected) pal.yellowText else pal.textMain, bold = true))
                 val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 if (pathOpt == OwlGrowth.PATH_CUTE) lp.rightMargin = dp(10)
                 options.addView(opt, lp)
@@ -700,16 +710,19 @@ class MainActivity : Activity() {
         return ScrollView(this).apply { addView(col) }
     }
 
+    private fun primaryButtonBackground() = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), chunkyPressed(dp(16).toFloat(), pal.greenDark))
+        addState(intArrayOf(), chunkyDrawable(dp(16).toFloat(), pal.green, pal.greenDark))
+    }
+
     private fun primaryButton(text: String, onClick: () -> Unit): Button = Button(this).apply {
         this.text = text
         textSize = sizeBody
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(pal.greenTextOn)
+        minHeight = dp(48)
         // Chunky green button; pressed = the edge drops away (pushed in).
-        background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), chunkyPressed(dp(16).toFloat(), pal.greenDark))
-            addState(intArrayOf(), chunkyDrawable(dp(16).toFloat(), pal.green, pal.greenDark))
-        }
+        background = primaryButtonBackground()
         setOnClickListener { onClick() }
     }
 
@@ -763,7 +776,7 @@ class MainActivity : Activity() {
             ProgressStore.SavedSession(
                 sItems.map { ProgressStore.SavedItem(it.q.id, it.order) },
                 sIndex, sCorrect, sXp, sStreak, sStartXp, sMode, sAnswered, sChosen, sCounted,
-                sStartGrads, sResults.joinToString("") { if (it) "1" else "0" }
+                sStartGrads, sResults.concatToString(), startLevel = sStartLevel
             )
         )
     }
@@ -771,20 +784,25 @@ class MainActivity : Activity() {
     private fun restoreSession(saved: ProgressStore.SavedSession) {
         sItems = saved.items.mapNotNull { item ->
             val q = Questions.byId(item.qid) ?: return@mapNotNull null
-            if (q.type == QType.CARD || item.order.size != q.choices.size) {
+            if (q.type == QType.CARD || item.order.size != q.choices.size ||
+                item.order.toSet() != q.choices.indices.toSet()) {
                 SItem(q, emptyList(), q.choices, q.answerIndex)
             } else {
                 SItem(q, item.order, item.order.map { q.choices[it] }, item.order.indexOf(q.answerIndex))
             }
         }
-        sIndex = saved.index; sCorrect = saved.correct; sXp = saved.xp
+        sIndex = saved.index.coerceAtLeast(0); sCorrect = saved.correct; sXp = saved.xp
         sStreak = saved.streak; sStartXp = saved.startXp; sMode = saved.mode
+        // A floor above today's raw level was carried over from an earlier XP curve.
+        val currentRawLevel = LevelSystem.levelForXp(store.xp)
+        sStartLevel = saved.startLevel ?: if (store.levelFloor > currentRawLevel) store.levelFloor
+            else LevelSystem.levelForXp(sStartXp)
         sAnswered = saved.answered; sChosen = saved.chosen; sCounted = saved.counted
         // Saves from before v0.17.0 have no snapshot: fall back to "now", so
         // the growth section simply reports no delta for a resumed session.
         sStartGrads = if (saved.startGrads.size == Questions.categories.size) saved.startGrads
             else currentGradsSnapshot()
-        sResults = BooleanArray(sItems.size) { i -> saved.results.getOrNull(i) == '1' }
+        sResults = CharArray(sItems.size) { i -> saved.results.getOrNull(i) ?: '.' }
     }
 
     private fun resumeSavedSession() {
@@ -797,124 +815,68 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun requestSession(mode: Int, category: String? = null, size: Int = 5) {
+        val saved = store.loadSession()
+        if (saved == null || saved.counted || saved.index >= saved.items.size) {
+            startSession(mode, category, size)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("途中のセットがあります")
+            .setMessage("新しいセットを始めると、途中のセットは終了します。獲得したXPと復習の記録は保存されます。")
+            .setPositiveButton("つづきから") { _, _ -> resumeSavedSession() }
+            .setNeutralButton("新しいセットを始める") { _, _ -> startSession(mode, category, size) }
+            .setNegativeButton("キャンセル", null)
+            .show()
+    }
+
+    private fun reviewQueue(today: Long, states: Map<String, ReviewLogic.State>) =
+        SessionDesign.reviewQueue(Questions.pool, states, store.confirmationIds(),
+            today, allowSpotCheck = store.lastSpotCheckDay != today)
+
     private fun startSession(mode: Int, category: String? = null, size: Int = 5) {
         val today = ProgressStore.today()
         val states = store.allStates()
-        // v0.18.0 (design review 案3): a player returning after a gap gets
-        // one extra review slot so the backlog melts a little faster — and
-        // with review XP now equal to new XP (案2), coming back never pays
-        // less than staying away.
-        val returning = mode == 0 && store.lastDailyDay >= 0 && today - store.lastDailyDay >= 2
-        val picked: List<Question> = when (mode) {
-            1 -> Questions.pool.filter { q -> states[q.id]?.let { ReviewLogic.isWeak(it) } == true }
-                .shuffled().take(5)
-            2 -> Questions.pool.filter { q ->
-                // Spot checks count as today's review too (v0.9.0 audit: the
-                // review screen and this session used to ignore them while the
-                // daily set included them).
-                states[q.id]?.let { ReviewLogic.isDue(it, today) || ReviewLogic.isSpotCheckDue(it, today) } == true
-            }.sortedBy { states[it.id]?.dueDay ?: 0L }.take(5)
+        val reviews = reviewQueue(today, states)
+        val picked = when (mode) {
+            1 -> Questions.pool.filter { q -> states[q.id]?.let(ReviewLogic::isWeak) == true }
+                .shuffled().take(size)
+            2 -> reviews.questions.take(size)
             3 -> {
-                // Genre challenge: only this category. Due first, then new,
-                // then seen-not-graduated; graduated fill only if still short
-                // (with the 20-question sample a genre has 4 questions).
-                val qs = Questions.all.filter { it.category == category }
-                val due = qs.filter { q ->
-                    states[q.id]?.let { ReviewLogic.isDue(it, today) || ReviewLogic.isSpotCheckDue(it, today) } == true
-                }.shuffled()
-                val fresh = qs.filter { it.id !in due.map { p -> p.id } && states[it.id] == null }.shuffled()
-                val rest = qs.filter { q ->
-                    q.id !in due.map { p -> p.id } && q.id !in fresh.map { p -> p.id } &&
-                        states[q.id]?.let { ReviewLogic.isGraduated(it) } != true
-                }.shuffled()
-                val grads = qs.filter { q ->
-                    q.id !in due.map { p -> p.id } && q.id !in fresh.map { p -> p.id } &&
-                        q.id !in rest.map { p -> p.id }
-                }.shuffled()
-                (due + fresh + rest + grads).take(5)
+                val questions = Questions.all.filter { it.category == category }
+                val due = reviews.questions.filter { it in questions }
+                val practice = questions.filter { it !in due }.shuffled().sortedBy { question ->
+                    val state = states[question.id]
+                    when {
+                        state == null -> 0
+                        !ReviewLogic.isGraduated(state) -> 1
+                        else -> 2
+                    }
+                }
+                (due + practice).take(size)
             }
             else -> {
-                val list = mutableListOf<Question>()
-                // Review slots: regular due first-class, plus graduated spot
-                // checks whose day has come (IR2-2: 抜き打ち再登場).
-                val due = Questions.pool.filter { q ->
-                    states[q.id]?.let { ReviewLogic.isDue(it, today) || ReviewLogic.isSpotCheckDue(it, today) } == true
-                }.shuffled()
-                val duePicked = due.take(minOf(if (returning) 3 else 2, size - 1))
-                list += duePicked
-                // New slots follow the level band's difficulty mix (design
-                // v1.3 §3.5 ①); the fill-up below stays difficulty-blind.
-                val freshPool = Questions.all.filter { it.id !in list.map { p -> p.id } && states[it.id] == null }
-                list += SessionDesign.pickNew(freshPool, size - list.size, currentLevel(),
-                    sessionsDone = store.sessionsDone)
-                if (list.size < size) {
-                    // Fill-up excludes graduated questions (IR2-2): graduation
-                    // means leaving the pool, not just the review list.
-                    val rest = Questions.all.filter { q ->
-                        q.id !in list.map { p -> p.id } &&
-                            states[q.id]?.let { ReviewLogic.isGraduated(it) } != true
-                    }.shuffled()
-                    list += rest.take(size - list.size)
-                }
-                if (list.none { it.type == QType.CARD }) {
-                    val card = Questions.all.firstOrNull { q ->
-                        q.type == QType.CARD && q.id !in list.map { p -> p.id } &&
-                            states[q.id]?.let { ReviewLogic.isGraduated(it) } != true
-                    } ?: Questions.all.firstOrNull { it.type == QType.CARD && it.id !in list.map { p -> p.id } }
-                    if (card != null) {
-                        // v0.9.0 audit: a short set used to end up with no card
-                        // at all; append instead of only swapping the last slot
-                        // (the wave ordering below decides the final position).
-                        if (list.size >= size) list[list.size - 1] = card else list += card
-                    }
-                }
-                // Seasonal slot (v0.15.0): while a calendar event is active,
-                // one new slot becomes a seasonal question — the calendar
-                // supplies the reason to learn it this week. Placed after the
-                // card guarantee so the swap never evicts the set's card.
-                Seasonal.activeOn(LocalDate.ofEpochDay(today))?.let { (ev, _) ->
-                    val inList = list.map { it.id }.toSet()
-                    val candidates = ev.questionIds.mapNotNull { Questions.byId(it) }
-                        .filter { it.id !in inList }
-                    val pick = candidates.firstOrNull { states[it.id] == null }
-                        ?: candidates.firstOrNull {
-                            states[it.id]?.let { s -> ReviewLogic.isGraduated(s) } != true
-                        }
-                    if (pick != null) {
-                        val dueIds0 = duePicked.map { it.id }.toSet()
-                        val idx = list.indices.lastOrNull { i ->
-                            list[i].id !in dueIds0 && list[i].type != QType.CARD
-                        }
-                        if (idx != null) list[idx] = pick else if (list.size < size) list += pick
-                    }
-                }
-                if (list.isEmpty()) {
-                    // Everything graduated and nothing due: still let the user
-                    // play a practice set instead of bouncing to another tab.
-                    list += Questions.all.shuffled().take(size)
-                }
-                // Wave ordering (design v1.3 §3.5 ②): opener -> new -> peak at
-                // position 4 -> closer, instead of a plain shuffle.
-                val dueIds = duePicked.map { it.id }.toSet()
-                val reviewPart = list.filter { it.id in dueIds }
-                val freshPart = list.filter { it.id !in dueIds }
-                SessionDesign.orderWave(reviewPart, freshPart).take(5)
+                val returning = store.lastDailyDay >= 0 && today - store.lastDailyDay >= 2
+                val seasonal = Seasonal.activeOn(LocalDate.ofEpochDay(today))?.first?.questionIds
+                    .orEmpty().mapNotNull(Questions::byId)
+                SessionDesign.pickDaily(Questions.all, states, reviews, seasonal, size,
+                    currentLevel(), store.sessionsDone, returning)
             }
         }
         if (picked.isEmpty()) { showScreen(if (mode == 3) 2 else 1); return }
         sItems = buildItems(picked)
         sIndex = 0; sCorrect = 0; sXp = 0; sStreak = 0
         sStartXp = store.xp; sMode = mode; sAnswered = false; sChosen = -1; sCounted = false
+        sStartLevel = currentLevel(sStartXp)
         sStartGrads = currentGradsSnapshot()
-        sResults = BooleanArray(sItems.size)
+        sResults = CharArray(sItems.size) { '.' }
         persistSession()
         showQuestion()
     }
 
     private fun showQuestion() {
-        inQuestionPhase = true
-        // Tabs stay live during a session (v0.9.0): the session is persisted,
-        // so the user can leave and resume it from Home at any point.
+        showingResult = false
+        backToHome.isEnabled = true
         val item = sItems[sIndex]
         val q = item.q
         val xpNow = store.xp
@@ -933,7 +895,8 @@ class MainActivity : Activity() {
         headerRow.addView(label("${sIndex + 1} / ${sItems.size}", sizeSmall, grey, bold = true))
         val catIdx = Questions.categories.indexOf(q.category).coerceAtLeast(0)
         val catColor = pal.categoryColors[catIdx % pal.categoryColors.size]
-        val catPill = label(q.category, sizeSmall, Color.WHITE, bold = true).apply {
+        val catText = if (Color.luminance(catColor) > 0.179f) Color.BLACK else Color.WHITE
+        val catPill = label(q.category, sizeSmall, catText, bold = true).apply {
             background = accentDrawable(dp(12).toFloat(), catColor)
             setPadding(dp(10), dp(3), dp(10), dp(3))
         }
@@ -956,9 +919,10 @@ class MainActivity : Activity() {
         rootCol.addView(headerRow)
 
         val barRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        barRow.addView(label("Lv. $levelNow", sizeBody, navy, bold = true))
-        val miniBar = LevelBar()
-        miniBar.describe("レベル$levelNow。次のレベルまであと約${approxQuestionsLeft(xpNow)}問")
+        val levelLabel = label("", sizeBody, navy, bold = true)
+        barRow.addView(levelLabel)
+        val miniBar = LevelBar(levelLabel = levelLabel)
+        miniBar.describeLevel(levelNow, approxQuestionsLeft(xpNow))
         miniBar.set(LevelSystem.progressInLevel(xpNow, store.levelFloor))
         val barLp = LinearLayout.LayoutParams(0, dp(18), 1f)
         barLp.leftMargin = dp(12)
@@ -989,10 +953,11 @@ class MainActivity : Activity() {
         val feedback = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val nextBtn = primaryButton(if (sIndex + 1 < sItems.size) "次へ" else "結果を見る") { goNext() }
-        nextBtn.visibility = View.GONE
-        val nextLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
+        val nextBtn = secondaryButton("この問題をスキップ") { goNext() }
+        nextBtn.minHeight = dp(48)
+        val nextLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         nextLp.topMargin = dp(8)
 
         if (q.type == QType.CARD) {
@@ -1098,9 +1063,10 @@ class MainActivity : Activity() {
         sAnswered = true
         sChosen = chosen
         val xpBefore = store.xp
+        val levelBefore = currentLevel(xpBefore)
         applyAnswer(item.q, chosen == item.answerIndex)
         persistSession()
-        renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, buttons = buttons, miniBar = miniBar)
+        renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, buttons = buttons, miniBar = miniBar)
     }
 
     private fun onCardJudged(item: SItem, remembered: Boolean, judgeButtons: List<Button>, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
@@ -1108,18 +1074,25 @@ class MainActivity : Activity() {
         sAnswered = true
         sChosen = if (remembered) 1 else 0
         val xpBefore = store.xp
+        val levelBefore = currentLevel(xpBefore)
         applyAnswer(item.q, remembered)
         persistSession()
         judgeButtons.forEach { it.isEnabled = false; it.alpha = 0.5f }
-        renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, buttons = judgeButtons, miniBar = miniBar)
+        renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, buttons = judgeButtons, miniBar = miniBar)
     }
 
     private fun renderAnswered(
         item: SItem, feedback: LinearLayout, nextBtn: Button, scrollCol: LinearLayout?,
-        animateBar: Boolean, xpBefore: Int = store.xp, buttons: List<Button>? = null, miniBar: LevelBar? = null
+        animateBar: Boolean, xpBefore: Int = store.xp, levelBefore: Int = currentLevel(xpBefore),
+        buttons: List<Button>? = null, miniBar: LevelBar? = null,
     ) {
         val q = item.q
-        val correct = if (q.type == QType.CARD) sChosen == 1 else sChosen == item.answerIndex
+        val levelNow = currentLevel()
+        val correct = when (sResults.getOrNull(sIndex)) {
+            '1' -> true
+            '0' -> false
+            else -> if (q.type == QType.CARD) sChosen == 1 else sChosen == item.answerIndex
+        }
         // Celebration (v0.13.0): correct answers feel good — a bounce on the
         // winning button, a haptic tick and a soft chime; a level-up earns
         // the fanfare. Wrong answers get none of it (never a punishment).
@@ -1127,7 +1100,7 @@ class MainActivity : Activity() {
             val target = if (q.type == QType.CARD) buttons?.getOrNull(1) else buttons?.getOrNull(item.answerIndex)
             if (target != null) bounce(target)
             Haptics.tick(this)
-            if (currentLevel(store.xp) > currentLevel(xpBefore)) {
+            if (levelNow > levelBefore) {
                 Haptics.fanfare(this)
                 Chime.levelUp()
             } else {
@@ -1145,7 +1118,7 @@ class MainActivity : Activity() {
                         cornerRadius = dp(16).toFloat(); setColor(pal.correctBg)
                         setStroke(dp(2), pal.correctBorder)
                     }
-                } else if (i == sChosen) {
+                } else if (!correct && i == sChosen) {
                     b.text = "× ${item.choices[i]}"
                     b.setTextColor(pal.wrongText)
                     b.background = GradientDrawable().apply {
@@ -1158,22 +1131,25 @@ class MainActivity : Activity() {
             }
         }
         if (miniBar != null) {
-            val levelBefore = currentLevel(xpBefore)
-            val levelNow = currentLevel(store.xp)
+            val endProgress = LevelSystem.progressInLevel(store.xp, levelNow)
             if (animateBar && correct) {
-                if (levelNow > levelBefore) {
-                    miniBar.animate(LevelSystem.progressInLevel(xpBefore, store.levelFloor), 100)
-                    miniBar.root.postDelayed({ miniBar.set(LevelSystem.progressInLevel(store.xp, store.levelFloor)) }, 480)
+                val startProgress = LevelSystem.progressInLevel(xpBefore, levelBefore)
+                if (levelNow > levelBefore && !reduceMotion()) {
+                    miniBar.animate(startProgress, 100)
+                    miniBar.root.postDelayed({ miniBar.set(endProgress) }, 480)
                 } else {
-                    miniBar.animate(LevelSystem.progressInLevel(xpBefore, store.levelFloor), LevelSystem.progressInLevel(store.xp, store.levelFloor))
+                    miniBar.animate(startProgress, endProgress)
                 }
             } else {
-                miniBar.set(LevelSystem.progressInLevel(store.xp, store.levelFloor))
+                miniBar.set(endProgress)
             }
-            miniBar.describe("レベル$levelNow。次のレベルまであと約${approxQuestionsLeft(store.xp)}問")
+            miniBar.describeLevel(levelNow, approxQuestionsLeft(store.xp))
         }
         showFeedback(item, correct, feedback, store.xp - xpBefore)
-        nextBtn.visibility = View.VISIBLE
+        nextBtn.text = if (sIndex + 1 < sItems.size) "次へ" else "結果を見る"
+        nextBtn.setTextColor(pal.greenTextOn)
+        nextBtn.background = primaryButtonBackground()
+
     }
 
     /** Small celebratory bounce (v0.13.0); skipped when motion is reduced. */
@@ -1188,23 +1164,28 @@ class MainActivity : Activity() {
         val today = ProgressStore.today()
         val before = store.stateFor(q.id)
         val isReview = before != null && before.box > 0
+        val isConfirmation = store.isConfirm(q.id)
+        val spotDue = before != null && ReviewLogic.isSpotCheckDue(before, today)
+        val optionalSpotCheck = spotDue && !isConfirmation && store.lastSpotCheckDay != today &&
+            reviewQueue(today, store.allStates()).spotCheck?.id == q.id
+        if (optionalSpotCheck) store.lastSpotCheckDay = today
         val dueOrNew = before == null || ReviewLogic.isDue(before, today) ||
-            ReviewLogic.isSpotCheckDue(before, today)
+            (spotDue && isConfirmation) || optionalSpotCheck
         // v0.18.0 (design review 案1): missing a graduated question — a spot
         // check, or one already awaiting confirmation — never revokes the
         // graduation. It only asks for a confirmation a few days later, so
         // the bookshelf never loses a book.
         val spotMiss = !correct && before != null &&
-            (ReviewLogic.isGraduated(before) || store.isConfirm(q.id))
+            (ReviewLogic.isGraduated(before) || isConfirmation)
         if (spotMiss) {
             store.saveState(q.id, ReviewLogic.onSpotCheckMiss(before, today))
             store.setConfirm(q.id, true)
         } else if (!correct || dueOrNew) {
             store.saveState(q.id, ReviewLogic.onAnswer(before ?: ReviewLogic.initial(today), correct, today))
-            if (correct && store.isConfirm(q.id)) store.setConfirm(q.id, false)
+            if (correct && isConfirmation) store.setConfirm(q.id, false)
         }
         store.totalAnswered += 1
-        if (sIndex in sResults.indices) sResults[sIndex] = correct
+        sResults[sIndex] = if (correct) '1' else '0'
         if (correct) {
             store.totalCorrect += 1
             sCorrect += 1
@@ -1265,10 +1246,23 @@ class MainActivity : Activity() {
         }
         feedback.addView(label(q.explanation, sizeBody, pal.textMain, bodyLeading = true))
         feedback.addView(label("場面：${q.scene}", sizeSmall, pal.feedbackSub))
-        feedback.addView(label("出典：${q.source}", sizeSmall, pal.feedbackSub))
+        val reference = QuestionSources.referenceFor(q)
+        if (!reference.isSource) feedback.addView(label("この問題の出典は未照合です", sizeSmall, pal.feedbackSub))
+        val prefix = if (reference.isSource) "出典" else "関連資料"
+        feedback.addView(secondaryButton("${prefix}を開く　${reference.title}") {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(reference.url)))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, "ブラウザが見つかりません", Toast.LENGTH_SHORT).show()
+            }
+        }.apply { minHeight = dp(48) })
     }
 
     private fun goNext() {
+        if (!sAnswered) {
+            sResults[sIndex] = '-'
+            sStreak = 0
+        }
         sIndex++
         sAnswered = false
         sChosen = -1
@@ -1327,7 +1321,8 @@ class MainActivity : Activity() {
     }
 
     private fun showResult() {
-        inQuestionPhase = false
+        showingResult = true
+        backToHome.isEnabled = true
         val justFinished = !sCounted
         if (!sCounted) {
             if (sMode == 0) {
@@ -1338,8 +1333,10 @@ class MainActivity : Activity() {
             persistSession()
         }
         val newLevel = currentLevel(store.xp)
-        val startLevel = currentLevel(sStartXp)
+        val startLevel = sStartLevel
         val leveledUp = newLevel > startLevel
+        val skipped = sResults.count { it == '-' }
+        val attempted = sItems.size - skipped
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -1356,12 +1353,13 @@ class MainActivity : Activity() {
         val confettiLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
         confettiLp.bottomMargin = dp(4)
         panel.addView(confetti, confettiLp)
-        panel.addView(label("${sItems.size}問中 ${sCorrect}問 正解", sizeHead, navy, bold = true))
+        panel.addView(label("${attempted}問中 ${sCorrect}問 正解", sizeHead, navy, bold = true))
+        if (skipped > 0) panel.addView(label("スキップ ${skipped}問", sizeSmall, grey))
         val starRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        for (i in sItems.indices) {
+        for (i in 0 until attempted) {
             val star = StarView(this, if (i < sCorrect) pal.yellow else pal.track, i < sCorrect)
             val sLp = LinearLayout.LayoutParams(dp(30), dp(30))
             sLp.leftMargin = dp(2); sLp.rightMargin = dp(2)
@@ -1375,10 +1373,10 @@ class MainActivity : Activity() {
         val starLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         starLp.topMargin = dp(6); starLp.bottomMargin = dp(2)
         panel.addView(starRow, starLp)
-        panel.addView(label(Praise.resultLine(sCorrect, sItems.size), sizeBody, pal.goldText, bold = true))
+        if (attempted > 0) panel.addView(label(Praise.resultLine(sCorrect, attempted), sizeBody, pal.goldText, bold = true))
         // Fanfare for the big finishes (v0.13.0): a level-up or a perfect
         // set, once, when the set has just been completed.
-        if (justFinished && (leveledUp || (sItems.isNotEmpty() && sCorrect >= sItems.size))) {
+        if (justFinished && (leveledUp || (attempted > 0 && skipped == 0 && sCorrect == attempted))) {
             Haptics.fanfare(this)
             Chime.levelUp()
         }
@@ -1391,8 +1389,10 @@ class MainActivity : Activity() {
         Questions.categories.forEachIndexed { idx, cat ->
             val inGenre = sItems.indices.filter { sItems[it].q.category == cat }
             if (inGenre.isEmpty()) return@forEachIndexed
-            val correctInGenre = inGenre.count { sResults.getOrElse(it) { false } }
-            val row = genreGrowthRow(cat, idx, correctInGenre, inGenre.size,
+            val answeredInGenre = inGenre.filter { sResults.getOrNull(it) != '-' }
+            if (answeredInGenre.isEmpty()) return@forEachIndexed
+            val correctInGenre = answeredInGenre.count { sResults.getOrNull(it) == '1' }
+            val row = genreGrowthRow(cat, idx, correctInGenre, answeredInGenre.size,
                 growth.getOrElse(idx) { SessionGrowth.GenreGrowth(0, 0) })
             genreSection.addView(row, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1433,7 +1433,7 @@ class MainActivity : Activity() {
             levelSection.addView(label("Lv. $newLevel ・ ${LevelSystem.titleForLevel(newLevel)}", sizeBody, navy, bold = true))
         }
         val bar = LevelBar()
-        bar.describe("レベル$newLevel。次のレベルまであと約${approxQuestionsLeft(store.xp)}問")
+        bar.describeLevel(newLevel, approxQuestionsLeft(store.xp))
         levelSection.addView(bar.root)
         panel.addView(levelSection, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1523,10 +1523,7 @@ class MainActivity : Activity() {
         closingLp.topMargin = dp(20)
         panel.addView(closing, closingLp)
         col.addView(panel)
-        val home = primaryButton("ホームへ") {
-            store.clearSession()
-            showScreen(0)
-        }
+        val home = primaryButton("ホームへ") { showScreen(0) }
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
         lp.topMargin = dp(24)
         col.addView(home, lp)
@@ -1537,23 +1534,28 @@ class MainActivity : Activity() {
         stageReveal(genreSection, 350)
         stageReveal(levelSection, 750)
         stageReveal(owlSection, 1150)
-        panel.postDelayed({
-            if (leveledUp) {
-                bar.animate(LevelSystem.progressInLevel(sStartXp, store.levelFloor), 100)
-                bar.root.postDelayed({ bar.set(LevelSystem.progressInLevel(store.xp, store.levelFloor)) }, 480)
-            } else {
-                bar.animate(LevelSystem.progressInLevel(sStartXp, store.levelFloor), LevelSystem.progressInLevel(store.xp, store.levelFloor))
-            }
-        }, if (reduceMotion()) 0L else 750L)
+        val startProgress = LevelSystem.progressInLevel(sStartXp, startLevel)
+        val endProgress = LevelSystem.progressInLevel(store.xp, newLevel)
+        if (reduceMotion()) {
+            bar.set(endProgress)
+        } else {
+            panel.postDelayed({
+                if (leveledUp) {
+                    bar.animate(startProgress, 100)
+                    bar.root.postDelayed({ bar.set(endProgress) }, 480)
+                } else {
+                    bar.animate(startProgress, endProgress)
+                }
+            }, 750L)
+        }
     }
 
     // ---------- Review ----------
     private fun buildReview(): View {
         val today = ProgressStore.today()
         val states = store.allStates()
-        val due = Questions.pool.filter { q ->
-            states[q.id]?.let { ReviewLogic.isDue(it, today) || ReviewLogic.isSpotCheckDue(it, today) } == true
-        }
+        val reviews = reviewQueue(today, states)
+        val due = reviews.questions
         val weak = Questions.pool.filter { q -> states[q.id]?.let { ReviewLogic.isWeak(it) } == true }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1568,7 +1570,7 @@ class MainActivity : Activity() {
             }
             setPadding(dp(14), dp(6), dp(14), dp(6))
         }
-        chipRow.addView(countChip("今日の復習 ${due.size}問"))
+        chipRow.addView(countChip("今日の復習 ${reviews.required.size}問"))
         val weakChip = countChip("苦手 ${weak.size}問")
         val wLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         wLp.leftMargin = dp(12)
@@ -1576,9 +1578,10 @@ class MainActivity : Activity() {
         val cLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         cLp.topMargin = dp(8); cLp.bottomMargin = dp(4)
         col.addView(chipRow, cLp)
+        if (reviews.spotCheck != null) col.addView(label("卒業した問題の抜き打ちが1問あります", sizeSmall, grey))
         // How review works (UX3-05): in full on the first visit only; after
         // that it sits behind a one-tap toggle instead of standing text.
-        val intro = label("間隔は 1日 → 3日 → 7日 → 21日。3回連続正解で卒業です", sizeSmall, grey)
+        val intro = label("3回連続正解で卒業します。卒業した問題は時々、抜き打ちで出ます。", sizeSmall, grey)
         if (!store.reviewIntroSeen) {
             col.addView(intro)
             store.reviewIntroSeen = true
@@ -1594,7 +1597,7 @@ class MainActivity : Activity() {
             col.addView(intro)
         }
         if (due.isNotEmpty()) {
-            val b = primaryButton("今日の復習をはじめる（${minOf(due.size, 5)}問）") { startSession(2) }
+            val b = primaryButton("今日の復習をはじめる（${minOf(due.size, 5)}問）") { requestSession(2) }
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
             lp.topMargin = dp(16)
             col.addView(b, lp)
@@ -1606,7 +1609,7 @@ class MainActivity : Activity() {
                 col.addView(label("・${q.prompt}", sizeSmall, pal.textMain))
             }
             // Label reflects the actual session size (IR2-12).
-            val b = secondaryButton(if (weak.size >= 5) "苦手だけ5問" else "苦手だけ${weak.size}問") { startSession(1) }
+            val b = secondaryButton(if (weak.size >= 5) "苦手だけ5問" else "苦手だけ${weak.size}問") { requestSession(1) }
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
             lp.topMargin = dp(16)
             col.addView(b, lp)
@@ -1675,7 +1678,7 @@ class MainActivity : Activity() {
             box.addView(right)
             box.isClickable = true
             box.contentDescription = "$cat に挑戦。コンプリート率 ${rate}パーセント"
-            box.setOnClickListener { startSession(3, cat) }
+            box.setOnClickListener { requestSession(3, cat) }
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             lp.topMargin = dp(12)
             col.addView(box, lp)

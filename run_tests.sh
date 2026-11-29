@@ -9,6 +9,9 @@
 # via ~/workspace/tools/with-build-lock.sh.
 set -e
 cd "$(dirname "$0")"
+if [[ ! -x "$HOME/workspace/tools/with-build-lock.sh" ]]; then
+  exec ./build.sh :app:testDebugUnitTest "$@"
+fi
 
 ./build.sh :app:assembleDebug :app:compileDebugUnitTestKotlin :app:writeTestClasspath
 
@@ -37,7 +40,7 @@ for e in "${ENTRIES[@]}"; do
   fi
 done
 ROOT="$PWD"
-CP="$ROOT/app/build/tmp/kotlin-classes/debug:$ROOT/app/build/tmp/kotlin-classes/debugUnitTest:$ROOT/app/build/intermediates/unit_test_config_directory/debugUnitTest/generateDebugUnitTestConfig/out:$RAW_CP$AAR_JARS:$ANDROID_HOME/platforms/android-35/android.jar"
+CP="$ROOT/app/build/tmp/kotlin-classes/debug:$ROOT/app/build/tmp/kotlin-classes/debugUnitTest:$ROOT/app/build/intermediates/unit_test_config_directory/debugUnitTest/generateDebugUnitTestConfig/out:$RAW_CP$AAR_JARS:$ANDROID_HOME/platforms/android-36/android.jar"
 export JAVA_HOME=~/workspace/tools/jdk21
 # Robolectric resolves the merged manifest/resource paths from
 # test_config.properties relative to the working directory, so — exactly
@@ -58,4 +61,5 @@ cd app
   com.taigashinohara.otonalevel100.ReviewLogicTest \
   com.taigashinohara.otonalevel100.QuestionsTest \
   com.taigashinohara.otonalevel100.LocalDayTest \
-  com.taigashinohara.otonalevel100.UiVerificationTest
+  com.taigashinohara.otonalevel100.UiVerificationTest \
+  com.taigashinohara.otonalevel100.OwlPreviewScratchTest

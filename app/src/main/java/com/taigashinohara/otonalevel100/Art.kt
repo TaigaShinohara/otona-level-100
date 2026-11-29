@@ -464,6 +464,20 @@ class ConfettiView(context: Context, seed: Int, count: Int = 42) : View(context)
 class SignView(context: Context, private val key: String) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    init {
+        contentDescription = when (key) {
+            "sign_stop" -> "赤い下向きの三角形に、白い文字で「止まれ」と書かれています。"
+            "sign_arrow" -> "青い円の中に、上を向く白い矢印があります。"
+            "sign_warning" -> "黄色のひし形に、黒い感嘆符があります。"
+            "sign_noparking" -> "青い円を赤い縁が囲み、赤い斜線が1本あります。"
+            "sign_speed" -> "白い円を赤い縁が囲み、中央に数字の50があります。"
+            "sign_oneway" -> "青い横長の長方形に、右を向く白い矢印があります。"
+            else -> null
+        }
+        importantForAccessibility = if (contentDescription == null)
+            IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val cx = width / 2f
