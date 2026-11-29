@@ -9,7 +9,7 @@
 
 ## 技術とビルド
 
-- Android（Kotlin、View）、minSdk 26 / compileSdk・targetSdk 36。v0.21.1。
+- Android（Kotlin、View）、minSdk 26 / compileSdk・targetSdk 36。v0.21.2。
 - アプリ本体はアカウント不要でネットワーク通信を行いません。出典・関連資料のリンクは、タップした場合に外部ブラウザで開きます。
 - 進捗は端末内のSharedPreferencesに保存し、クラウドバックアップと端末間の移行から除外します。正解時の振動に通常権限 `VIBRATE` を使います。
 - JDK 21、Gradle 8.14.6、Android SDK 36を使用します。通常の環境では `./build.sh :app:assembleDebug :app:lintDebug` と `./run_tests.sh` を実行します。Gradleのパスは `GRADLE_BIN` で指定できます。
