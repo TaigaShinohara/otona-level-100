@@ -1,9 +1,12 @@
 #!/bin/bash
 # OtonaLevel100 build helper for this VM (same conventions as Scriptlet, see
 # AGENTS.md "Android build in this VM"): local mirror + IPv4 + in-process
-# Gradle 8.9 (8.14.3 forks a single-use daemon whose TCP is intercepted).
+# Gradle 8.14.6. Outside the VM use the system Gradle or GRADLE_BIN.
 set -e
 cd "$(dirname "$0")"
+if [[ ! -x "$HOME/workspace/tools/with-build-lock.sh" ]]; then
+  exec "${GRADLE_BIN:-gradle}" "$@"
+fi
 export OTONA_LOCAL_MIRROR=1
 export JAVA_HOME=~/workspace/tools/jdk21
 export ANDROID_HOME=~/workspace/tools/android-sdk
@@ -20,5 +23,5 @@ fi
 # Build serialization rule (AGENTS.md, 2026-11-23): only one build at a time
 # on this VM, enforced by the shared flock wrapper.
 exec ~/workspace/tools/with-build-lock.sh \
-  ~/workspace/tools/gradle-8.9/bin/gradle "$@" \
+  "${GRADLE_BIN:-$HOME/workspace/tools/gradle-8.14.6/bin/gradle}" "$@" \
   -Dorg.gradle.daemon=false -Dkotlin.daemon.enabled=false --max-workers=1

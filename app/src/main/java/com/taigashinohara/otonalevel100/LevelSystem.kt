@@ -322,6 +322,65 @@ object SessionDesign {
         return picked
     }
 
+    data class ReviewQueue(val required: List<Question>, val spotCheck: Question?) {
+        val questions: List<Question> get() = required + listOfNotNull(spotCheck)
+    }
+
+    fun reviewQueue(
+        pool: List<Question>,
+        states: Map<String, ReviewLogic.State>,
+        confirmations: Set<String>,
+        today: Long,
+        allowSpotCheck: Boolean,
+    ): ReviewQueue {
+        val due = pool.filter { question -> states[question.id]?.let { state ->
+            ReviewLogic.isDue(state, today) || ReviewLogic.isSpotCheckDue(state, today)
+        } == true }.sortedBy { states.getValue(it.id).dueDay }
+        val (required, alumni) = due.partition { question ->
+            question.id in confirmations || !ReviewLogic.isGraduated(states.getValue(question.id))
+        }
+        return ReviewQueue(required, if (allowSpotCheck) alumni.firstOrNull() else null)
+    }
+
+    fun pickDaily(
+        pool: List<Question>,
+        states: Map<String, ReviewLogic.State>,
+        reviews: ReviewQueue,
+        seasonal: List<Question>,
+        size: Int,
+        level: Int,
+        sessionsDone: Int,
+        returning: Boolean,
+        random: kotlin.random.Random = kotlin.random.Random,
+    ): List<Question> {
+        val usualReviewSlots = minOf(if (returning) 3 else 2, size)
+        val required = reviews.required.take(size)
+        val reviewItems = if (required.size < usualReviewSlots) {
+            required + listOfNotNull(reviews.spotCheck)
+        } else required
+        val selected = reviewItems.toMutableList()
+        val seasonalPick = seasonal.firstOrNull { it.id !in states }
+        if (selected.size < size && seasonalPick != null) selected += seasonalPick
+
+        val fresh = pool.filter { it.id !in states && it !in selected }
+        selected += pickNew(fresh, size - selected.size, level, random, sessionsDone)
+
+        val practice = pool.filter { it !in selected }.shuffled(random)
+            .sortedBy { states[it.id]?.let(ReviewLogic::isGraduated) == true }
+        selected += practice.take(size - selected.size)
+
+        if (selected.none { it.type == QType.CARD }) {
+            // A card adds variety if a new or practice slot is available.
+            // Keep scheduled reviews and the seasonal pick in the set.
+            val replace = selected.indexOfLast { it !in reviewItems && it != seasonalPick }
+            if (replace >= 0) {
+                val card = (fresh + practice).firstOrNull { it.type == QType.CARD && it !in selected }
+                if (card != null) selected[replace] = card
+            }
+        }
+        return orderWave(reviewItems, selected.filter { it !in reviewItems }, random)
+    }
+
     /**
      * Order a daily set into the wave (design v1.3 §3.5): an opener (a review
      * question, or the easiest new one), new questions in the middle, the
@@ -334,13 +393,13 @@ object SessionDesign {
         random: kotlin.random.Random = kotlin.random.Random
     ): List<Question> {
         val all = review + fresh
+        if (fresh.isEmpty()) return review
         if (all.size < 3) return all.shuffled(random)
         val remaining = all.toMutableList()
         // v0.18.0 (design review 案6): the peak slot is for a NEW question.
         // A difficulty-3 review (one the player keeps missing) must not
         // become the set's climax — it stays in the safe middle instead.
-        val peak = (if (fresh.isNotEmpty()) fresh.maxByOrNull { it.difficulty } else null)
-            ?: remaining.maxByOrNull { it.difficulty }!!
+        val peak = fresh.maxBy { it.difficulty }
         remaining.remove(peak)
         val opener = review.firstOrNull() ?: remaining.minByOrNull { it.difficulty }!!
         remaining.remove(opener)

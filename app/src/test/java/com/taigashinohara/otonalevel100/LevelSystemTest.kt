@@ -243,6 +243,37 @@ class SessionDesignTest {
         assertEquals("r2", ordered[4].id) // closer = the other review
     }
 
+    @Test fun requiredReviewsTakeTheOldestFirstAndAlumniDoNotFloodTheQueue() {
+        val questions = (1..9).map { q("q$it", 1) }
+        val states = mapOf(
+            "q1" to ReviewLogic.State(3, 1, 3),
+            "q2" to ReviewLogic.State(3, 2, 3),
+            "q3" to ReviewLogic.State(1, 8, 0),
+            "q4" to ReviewLogic.State(2, 4, 2),
+            "q5" to ReviewLogic.State(3, 3, 3),
+            "q6" to ReviewLogic.State(1, 5, 0),
+            "q7" to ReviewLogic.State(2, 6, 2),
+            "q8" to ReviewLogic.State(2, 7, 2),
+        )
+        val confirmations = setOf("q5")
+        val queue = SessionDesign.reviewQueue(questions, states, confirmations, 10, allowSpotCheck = true)
+        assertEquals(listOf("q5", "q4", "q6", "q7", "q8", "q3"), queue.required.map { it.id })
+        assertEquals("q1", queue.spotCheck?.id)
+        assertEquals(null, SessionDesign.reviewQueue(questions, states, confirmations, 10, false).spotCheck)
+
+        val daily = SessionDesign.pickDaily(questions, states, queue, emptyList(), 5, 1, 0, false)
+        assertEquals(listOf("q5", "q4", "q6", "q7", "q8"), daily.map { it.id })
+    }
+
+    @Test fun aGraduatedSpotCheckFitsWhenRegularReviewsAreLight() {
+        val questions = (1..8).map { q("q$it", 1) }
+        val states = mapOf("q1" to ReviewLogic.State(3, 1, 3), "q2" to ReviewLogic.State(3, 2, 3))
+        val queue = SessionDesign.reviewQueue(questions, states, emptySet(), 10, true)
+        val daily = SessionDesign.pickDaily(questions, states, queue, emptyList(), 5, 1, 0, false)
+        assertEquals(5, daily.distinct().size)
+        assertEquals(listOf("q1"), daily.map { it.id }.filter { it in states })
+    }
+
     @Test fun gentleMixForTheFirstWeek() {
         // v0.18.0 (案7): the first session is all-easy, the rest of the
         // first week stays easy-centred, then the level bands take over.
@@ -385,6 +416,28 @@ class QuestionsTest {
             assertTrue(q.answerIndex in q.choices.indices)
         }
         assertEquals(Questions.all.size, Questions.all.map { it.id }.distinct().size)
+    }
+
+    @Test fun duplicatePromptsAreOnlyAllowedWithDifferentFiguresAndAllQuestionsHaveReferenceLinks() {
+        assertEquals(Questions.pool.size, Questions.pool.map { it.prompt to it.figure }.distinct().size)
+        Questions.pool.forEach { question ->
+            val reference = QuestionSources.referenceFor(question)
+            assertTrue("q=${question.id}", reference.url.startsWith("https://"))
+        }
+        val unverified = Questions.pool.first { it.source == "一般的な贈答マナー" }
+        assertFalse(QuestionSources.referenceFor(unverified).isSource)
+    }
+
+    @Test fun revisedTrafficAndGeographyQuestionsMatchTheCorrectedFacts() {
+        fun question(id: String) = requireNotNull(Questions.byId(id))
+        fun correct(id: String) = question(id).let { it.choices[it.answerIndex] }
+        assertEquals("30km/h", correct("sign55"))
+        assertEquals("5年", correct("sign39"))
+        assertTrue(question("sign55").explanation.contains("2026年9月1日"))
+        assertTrue(question("geo2").explanation.contains("長野県側では千曲川"))
+        assertTrue(question("geo6").explanation.contains("2013年"))
+        assertTrue(correct("nen1").contains("その年"))
+        assertTrue(QuestionSources.referenceFor(question("sign55")).isSource)
     }
 
     @Test fun difficultyTagsCoverThePool() {
