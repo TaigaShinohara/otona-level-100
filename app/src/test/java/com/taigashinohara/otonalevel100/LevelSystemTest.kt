@@ -164,8 +164,8 @@ class SeasonalTest {
 
     @Test fun seasonalPoolIsValidAndSeparate() {
         assertEquals(24, Questions.seasonal.size)
-        assertEquals(204, Questions.all.size)
-        assertEquals(228, Questions.pool.size)
+        assertEquals(304, Questions.all.size)
+        assertEquals(328, Questions.pool.size)
         Questions.seasonal.forEach { q ->
             assertEquals("q=${q.id}", 4, q.choices.size)
             assertTrue("q=${q.id}", q.answerIndex in q.choices.indices)
@@ -366,9 +366,9 @@ class LocalDayTest {
 
 class QuestionsTest {
     @Test fun poolHasFourPerCategoryAndOneCardMinimum() {
-        // v0.19.0: pool grew to 204 (keigo 44, others 40).
-        assertEquals(204, Questions.all.size)
-        val expected = mapOf("敬語" to 44, "マナー" to 40, "漢字" to 40, "標識・交通" to 40, "社会・お金" to 40)
+        // v0.20.0: pool grew to 304 (keigo 64, others 60).
+        assertEquals(304, Questions.all.size)
+        val expected = mapOf("敬語" to 64, "マナー" to 60, "漢字" to 60, "標識・交通" to 60, "社会・お金" to 60)
         Questions.categories.forEach { cat ->
             assertEquals("cat=$cat", expected[cat], Questions.all.count { it.category == cat })
         }
@@ -388,9 +388,9 @@ class QuestionsTest {
         // Design v1.3 §3.5: every question carries a tag (1 easy, 2 normal,
         // 3 hard); the counts are the approved tagging pass of 2026-11-26.
         assertTrue(Questions.all.all { it.difficulty in 1..3 })
-        assertEquals(83, Questions.all.count { it.difficulty == 1 })
-        assertEquals(70, Questions.all.count { it.difficulty == 2 })
-        assertEquals(51, Questions.all.count { it.difficulty == 3 })
+        assertEquals(112, Questions.all.count { it.difficulty == 1 })
+        assertEquals(119, Questions.all.count { it.difficulty == 2 })
+        assertEquals(73, Questions.all.count { it.difficulty == 3 })
     }
 
     @Test fun shuffledChoicesKeepTheSameCorrectAnswer() {
