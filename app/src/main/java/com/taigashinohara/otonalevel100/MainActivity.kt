@@ -1203,13 +1203,9 @@ class MainActivity : ComponentActivity() {
             // before this fix it could be farmed to inflate the level.
             if (dueOrNew) {
                 sStreak += 1
-                var gain = if (isReview) LevelSystem.XP_REVIEW_CORRECT else LevelSystem.XP_NEW_CORRECT
-                if (sStreak % 3 == 0) gain += LevelSystem.XP_STREAK_BONUS
-                // v0.18.0 (案7): beginner bonus — the first levels fly by,
-                // so the first evolution arrives within a few days.
-                if (currentLevel() < LevelSystem.BEGINNER_LEVEL) gain += LevelSystem.XP_BEGINNER_BONUS
-                sXp += gain
-                store.xp += gain
+                // XP, streak/beginner bonuses and the level floor are
+                // computed and persisted together in ProgressStore.addXp.
+                sXp += store.addXp(isReview, sStreak)
             }
         } else {
             sStreak = 0
