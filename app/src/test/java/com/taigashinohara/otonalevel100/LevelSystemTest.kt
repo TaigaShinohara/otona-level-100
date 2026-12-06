@@ -379,6 +379,34 @@ class ReviewLogicTest {
         assertFalse(ReviewLogic.isDue(s, 13L))
         assertTrue(ReviewLogic.isSpotCheckDue(s, 13L))
     }
+
+    // 期日外の練習ミスは抜き打ちミスにしない（予定の前倒し・確認待ちを作らない）
+    @Test fun dueSpotCheckMissIsASpotCheckMiss() {
+        val g = ReviewLogic.State(box = 5, dueDay = 10L, streak = 5)
+        assertTrue(ReviewLogic.isSpotCheckMiss(g, correct = false, awaitingConfirmation = false, today = 10L))
+    }
+
+    @Test fun offScheduleMissOfGraduatedIsPracticeNotSpotCheckMiss() {
+        val g = ReviewLogic.State(box = 5, dueDay = 31L, streak = 5)
+        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = false, awaitingConfirmation = false, today = 20L))
+    }
+
+    @Test fun missWhileAwaitingConfirmationIsSpotCheckMissEvenBeforeItsDay() {
+        val g = ReviewLogic.State(box = 5, dueDay = 13L, streak = 5)
+        assertTrue(ReviewLogic.isSpotCheckMiss(g, correct = false, awaitingConfirmation = true, today = 11L))
+    }
+
+    @Test fun correctAnswerIsNeverASpotCheckMiss() {
+        val g = ReviewLogic.State(box = 5, dueDay = 10L, streak = 5)
+        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = true, awaitingConfirmation = true, today = 10L))
+        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = true, awaitingConfirmation = false, today = 10L))
+    }
+
+    @Test fun nonGraduatedAndUnseenMissesAreNotSpotCheckMisses() {
+        val learning = ReviewLogic.State(box = 2, dueDay = 5L, streak = 1)
+        assertFalse(ReviewLogic.isSpotCheckMiss(learning, correct = false, awaitingConfirmation = false, today = 9L))
+        assertFalse(ReviewLogic.isSpotCheckMiss(null, correct = false, awaitingConfirmation = false, today = 9L))
+    }
 }
 
 class LocalDayTest {
