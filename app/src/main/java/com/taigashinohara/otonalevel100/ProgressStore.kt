@@ -139,9 +139,10 @@ class ProgressStore(context: Context) {
     fun loadSession(): SavedSession? {
         val raw = prefs.getString("s_items", null) ?: return null
         if (raw.isBlank()) return null
-        val items = raw.split(";").mapNotNull { part ->
+        val items = raw.split(";").map { part ->
             val kv = part.split(":")
-            if (kv.size != 2) return@mapNotNull null
+            // 壊れた項目も位置を保つ（results は位置対応）。復元側で未解決IDとして除かれる。
+            if (kv.size != 2) return@map SavedItem("", emptyList())
             val order = if (kv[1].isBlank()) emptyList()
                 else kv[1].split(",").mapNotNull { it.toIntOrNull() }
             SavedItem(kv[0], order)

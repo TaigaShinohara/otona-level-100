@@ -552,4 +552,56 @@ class SessionGrowthTest {
         assertEquals(0, g[0].bookDelta) // total 0 -> no books either side
         assertEquals(0, g[1].gradDelta) // missing entries read as 0
     }
+
+    // --- SessionRestore: ID欠落ありの復元で results / index / 正解数が整合する ---
+
+    @Test fun compactDropsResultsAndIndexTogether() {
+        // 5問 "1 0 - 1 ." のうち位置1と3が消えた。残りは位置0,2,4。
+        val c = SessionRestore.compact({ it != 1 && it != 3 }, 5, 4, "10-1.", 2)
+        assertEquals(listOf(0, 2, 4), c.keptPositions)
+        assertEquals("1-.", c.results)
+        assertEquals(2, c.index) // 元の位置4(未回答)は新しい位置2
+        assertEquals(1, c.correct) // 残った '1' は位置0のみ
+        assertFalse(c.currentDropped)
+    }
+
+    @Test fun compactWhenCurrentItemDroppedPointsToNextKept() {
+        val c = SessionRestore.compact({ it != 2 }, 4, 2, "11..", 2)
+        assertEquals("11.", c.results)
+        assertEquals(2, c.index) // 消えた現在項目の次(元3)を指す
+        assertTrue(c.currentDropped)
+    }
+
+    @Test fun compactAllKeptIsIdentity() {
+        val c = SessionRestore.compact({ true }, 3, 1, "1-.", 1)
+        assertEquals("1-.", c.results)
+        assertEquals(1, c.index)
+        assertEquals(1, c.correct)
+    }
+
+    @Test fun compactFinishedSessionKeepsIndexAtEnd() {
+        val c = SessionRestore.compact({ it != 0 }, 3, 3, "011", 2)
+        assertEquals("11", c.results)
+        assertEquals(2, c.index)
+        assertEquals(2, c.correct)
+        assertFalse(c.currentDropped)
+    }
+
+    @Test fun compactHandlesShortResultsAndLegacyEmpty() {
+        val short = SessionRestore.compact({ it != 0 }, 3, 0, "1", 1)
+        assertEquals("..", short.results)
+        assertEquals(0, short.correct)
+        val legacy = SessionRestore.compact({ it != 0 }, 3, 1, "", 1)
+        assertEquals("..", legacy.results)
+        assertEquals(1, legacy.correct) // 旧形式は保存値を使う
+        assertEquals(0, SessionRestore.compact({ true }, 2, -5, "", -3).index)
+        assertEquals(0, SessionRestore.compact({ true }, 2, -5, "", -3).correct)
+    }
+
+    @Test fun compactAllDroppedIsEmpty() {
+        val c = SessionRestore.compact({ false }, 2, 1, "10", 1)
+        assertTrue(c.keptPositions.isEmpty())
+        assertEquals("", c.results)
+        assertEquals(0, c.index)
+    }
 }

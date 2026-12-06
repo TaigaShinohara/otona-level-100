@@ -404,4 +404,22 @@ class UiVerificationTest {
         assertNoCollapse(a, "今日の分は完了")
         capture(a, "result")
     }
+
+    @Test
+    fun loadSessionKeepsPositionsWhenAnItemIsCorrupt() {
+        val activity = launch()
+        val store = ProgressStore(activity)
+        store.saveSession(ProgressStore.SavedSession(
+            listOf(ProgressStore.SavedItem("keigo1", listOf(0, 1)), ProgressStore.SavedItem("keigo2", listOf(0, 1))),
+            index = 1, correct = 1, xp = 0, streak = 0, startXp = 0, mode = 0,
+            answered = false, chosen = -1, counted = false, results = "1.",
+        ))
+        // 先頭の項目だけ壊す（コロン区切り崩れ）。位置が保たれ、results と対応が崩れないこと。
+        val prefs = activity.getSharedPreferences("otona_progress", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("s_items", "garbage;keigo2:0,1").commit()
+        val loaded = requireNotNull(store.loadSession())
+        assertEquals(2, loaded.items.size)
+        assertEquals("keigo2", loaded.items[1].qid)
+        assertEquals(1, loaded.index)
+    }
 }
