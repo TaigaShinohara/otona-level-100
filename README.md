@@ -12,5 +12,7 @@
 - Android（Kotlin、View）、minSdk 26 / compileSdk・targetSdk 36。v0.21.2。
 - アプリ本体はアカウント不要でネットワーク通信を行いません。出典・関連資料のリンクは、タップした場合に外部ブラウザで開きます。
 - 進捗は端末内のSharedPreferencesに保存し、クラウドバックアップと端末間の移行から除外します。正解時の振動に通常権限 `VIBRATE` を使います。
-- JDK 21、Gradle 8.14.6、Android SDK 36を使用します。通常の環境では `./build.sh :app:assembleDebug :app:lintDebug` と `./run_tests.sh` を実行します。Gradleのパスは `GRADLE_BIN` で指定できます。
+- JDK、Gradle 8.14.6、Android SDK 36を使用します。アプリのビルドは JDK 17 以上で行えます（コードのJVMターゲットは17固定、`app/build.gradle.kts`）。ただし、Robolectricで Android SDK 36 を動かす `UiVerificationTest` は JDK 21 を要求するため、ユニットテスト全件を通すには JDK 21 が必要です。JDK 17 だけの環境では、このテストが `Android SDK 36 requires Java 21` で失敗し、ほかのテストは通ります。
+- ビルドは `./build.sh :app:assembleDebug :app:lintDebug`。`build.sh` は上記VMでは専用のJDK・SDK・ミラー・排他ロックを設定し、無い環境ではそのまま `gradle` を実行します（パスは `GRADLE_BIN`、JDKは `JAVA_HOME`、SDKは `ANDROID_HOME` で指定）。
+- テストは `./run_tests.sh`。ビルドVM（JDK 21を同梱）では Gradle のテスト実行が失敗するため、JUnitCore を直接実行します。それ以外の環境（Macなど）では `./build.sh :app:testDebugUnitTest` に切り替わるので、`JAVA_HOME` に JDK 21 を指定してください。
 - 署名鍵はリポジトリに含めません。
