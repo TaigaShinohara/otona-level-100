@@ -1178,12 +1178,16 @@ class MainActivity : ComponentActivity() {
         // check, or one already awaiting confirmation — never revokes the
         // graduation. It only asks for a confirmation a few days later, so
         // the bookshelf never loses a book.
-        val spotMiss = !correct && before != null &&
-            (ReviewLogic.isGraduated(before) || isConfirmation)
-        if (spotMiss) {
+        // Only a miss on a DUE spot check (or on a question already awaiting
+        // confirmation) counts; an off-schedule practice miss of a graduated
+        // question leaves its schedule and flag untouched.
+        val spotMiss = ReviewLogic.isSpotCheckMiss(before, correct, isConfirmation, today)
+        val practiceMissOfGraduated = !correct && !spotMiss && before != null &&
+            ReviewLogic.isGraduated(before)
+        if (spotMiss && before != null) {
             store.saveState(q.id, ReviewLogic.onSpotCheckMiss(before, today))
             store.setConfirm(q.id, true)
-        } else if (!correct || dueOrNew) {
+        } else if (!practiceMissOfGraduated && (!correct || dueOrNew)) {
             store.saveState(q.id, ReviewLogic.onAnswer(before ?: ReviewLogic.initial(today), correct, today))
             if (correct && isConfirmation) store.setConfirm(q.id, false)
         }
