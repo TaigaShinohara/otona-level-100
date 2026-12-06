@@ -2,6 +2,8 @@ package com.taigashinohara.otonalevel100
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -396,6 +398,13 @@ class LocalDayTest {
 }
 
 class QuestionsTest {
+    @Test fun poolIdsAreUniqueAndByIdResolvesEveryQuestion() {
+        val dup = Questions.pool.groupBy { it.id }.filterValues { it.size > 1 }.keys
+        assertTrue("duplicate ids: $dup", dup.isEmpty())
+        Questions.pool.forEach { q -> assertSame("id=${q.id}", q, Questions.byId(q.id)) }
+        assertNull(Questions.byId("__no_such_id__"))
+    }
+
     @Test fun poolHasFourPerCategoryAndOneCardMinimum() {
         // v0.21.0: six new categories at 20 each; pool grew to 424.
         assertEquals(424, Questions.all.size)

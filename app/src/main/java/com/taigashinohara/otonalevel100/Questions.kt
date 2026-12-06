@@ -1875,7 +1875,9 @@ object Questions {
     val categories: List<String> = listOf(
         "敬語", "マナー", "漢字", "標識・交通", "社会・お金",
         "デジタル・ネット", "防災・安全", "食べ物・グルメ", "ことわざ", "健康・医療", "地理・旅")
-    fun byId(id: String): Question? = pool.firstOrNull { it.id == id }
+    /** id -> question index. associateBy keeps the last duplicate silently; QuestionsTest guards unique ids. */
+    private val index: Map<String, Question> by lazy { pool.associateBy { it.id } }
+    fun byId(id: String): Question? = index[id]
 }
 
 /**
