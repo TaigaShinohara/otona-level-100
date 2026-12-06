@@ -76,6 +76,38 @@ class LevelSystemTest {
     }
 }
 
+class XpGainTest {
+    @Test fun baseGainWithoutBonuses() {
+        assertEquals(LevelSystem.XP_NEW_CORRECT, LevelSystem.xpGain(false, 1, 20))
+        assertEquals(LevelSystem.XP_REVIEW_CORRECT, LevelSystem.xpGain(true, 2, 20))
+    }
+
+    @Test fun streakBonusEveryThirdCorrect() {
+        assertEquals(LevelSystem.XP_NEW_CORRECT + LevelSystem.XP_STREAK_BONUS, LevelSystem.xpGain(false, 3, 20))
+        assertEquals(LevelSystem.XP_NEW_CORRECT + LevelSystem.XP_STREAK_BONUS, LevelSystem.xpGain(false, 6, 20))
+    }
+
+    @Test fun beginnerBonusOnlyBelowBeginnerLevel() {
+        assertEquals(LevelSystem.XP_NEW_CORRECT + LevelSystem.XP_BEGINNER_BONUS,
+            LevelSystem.xpGain(false, 1, LevelSystem.BEGINNER_LEVEL - 1))
+        assertEquals(LevelSystem.XP_NEW_CORRECT, LevelSystem.xpGain(false, 1, LevelSystem.BEGINNER_LEVEL))
+        assertEquals(LevelSystem.XP_NEW_CORRECT + LevelSystem.XP_STREAK_BONUS + LevelSystem.XP_BEGINNER_BONUS,
+            LevelSystem.xpGain(false, 3, 1))
+    }
+
+    @Test fun addXpRaisesFloorWhenLevelUp() {
+        val p = LevelSystem.addXp(15, 1, 10) // 25 XP >= 20 -> Lv2
+        assertEquals(25, p.xp)
+        assertEquals(2, p.levelFloor)
+    }
+
+    @Test fun addXpKeepsHigherFloor() {
+        val p = LevelSystem.addXp(0, 30, 10)
+        assertEquals(10, p.xp)
+        assertEquals(30, p.levelFloor)
+    }
+}
+
 class PraiseTest {
     @Test fun correctPraiseRotatesAndCelebratesStreaks() {
         assertEquals("すごい！", Praise.forCorrect(1, 0))

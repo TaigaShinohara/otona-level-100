@@ -43,6 +43,17 @@ class ProgressStore(context: Context) {
         get() = prefs.getInt("level_floor", 1)
         set(v) = prefs.edit().putInt("level_floor", v).apply()
 
+    /**
+     * Adds XP and raises [levelFloor] in a single atomic edit, so the two
+     * values can never be persisted out of step. Returns the XP actually added.
+     */
+    fun addXp(isReview: Boolean, streakAfter: Int): Int {
+        val gain = LevelSystem.xpGain(isReview, streakAfter, LevelSystem.levelForXp(xp, levelFloor))
+        val p = LevelSystem.addXp(xp, levelFloor, gain)
+        prefs.edit().putInt("xp", p.xp).putInt("level_floor", p.levelFloor).apply()
+        return gain
+    }
+
     /** Mascot evolution path (v0.14.0): 0 undecided / 1 cute / 2 cool. */
     var evolutionPath: Int
         get() = prefs.getInt("evolution_path", 0)
