@@ -8,12 +8,22 @@ plugins {
     id("io.github.takahirom.roborazzi") version "1.35.0"
 }
 
-// Persistent signing key in the project's .local/ (never the default debug
-// keystore, which is regenerated when the build machine is replaced).
+// Signing policy (decided v0.21.3): debug and release use DIFFERENT keys.
+// - debug: persistent key .local/otona.keystore (storePassword/keyAlias/
+//   keyPassword in .local/signing.properties), so dev installs can be updated
+//   in place even after the build machine is replaced.
+// - release: dedicated key referenced by release.* keys in the same file
+//   (see README). A leaked/shared debug key must never be the store key.
+// All of .local/ is git-ignored; secrets never enter the repository.
 val signingPropsFile = rootProject.file(".local/signing.properties")
 val signingProps = Properties().apply {
     if (signingPropsFile.exists()) signingPropsFile.inputStream().use { load(it) }
 }
+val releaseStoreFilePath = signingProps.getProperty("release.storeFile") ?: ".local/release.keystore"
+val hasReleaseSigning = signingPropsFile.exists() &&
+    rootProject.file(releaseStoreFilePath).exists() &&
+    listOf("release.storePassword", "release.keyAlias", "release.keyPassword")
+        .all { !signingProps.getProperty(it).isNullOrBlank() }
 val hasPersistentSigning = signingPropsFile.exists() &&
     rootProject.file(".local/otona.keystore").exists()
 
@@ -31,6 +41,14 @@ android {
     }
 
     signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFilePath)
+                storePassword = signingProps.getProperty("release.storePassword")
+                keyAlias = signingProps.getProperty("release.keyAlias")
+                keyPassword = signingProps.getProperty("release.keyPassword")
+            }
+        }
         if (hasPersistentSigning) {
             create("persistent") {
                 storeFile = rootProject.file(".local/otona.keystore")
@@ -46,8 +64,17 @@ android {
             if (hasPersistentSigning) signingConfig = signingConfigs.getByName("persistent")
         }
         release {
-            isMinifyEnabled = false
-            if (hasPersistentSigning) signingConfig = signingConfigs.getByName("persistent")
+            // R8 verified (v0.21.3): code is hand-written Views with no
+            // reflection/serialization, so the default rules are enough.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Release is signed ONLY with a dedicated key (see above); it never
+            // falls back to the debug key. Without it the APK stays unsigned.
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
     testOptions {
