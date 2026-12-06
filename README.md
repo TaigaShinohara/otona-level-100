@@ -16,3 +16,23 @@
 - ビルドは `./build.sh :app:assembleDebug :app:lintDebug`。`build.sh` は上記VMでは専用のJDK・SDK・ミラー・排他ロックを設定し、無い環境ではそのまま `gradle` を実行します（パスは `GRADLE_BIN`、JDKは `JAVA_HOME`、SDKは `ANDROID_HOME` で指定）。
 - テストは `./run_tests.sh`。ビルドVM（JDK 21を同梱）では Gradle のテスト実行が失敗するため、JUnitCore を直接実行します。それ以外の環境（Macなど）では `./build.sh :app:testDebugUnitTest` に切り替わるので、`JAVA_HOME` に JDK 21 を指定してください。
 - 署名鍵はリポジトリに含めません。
+- releaseビルドはR8（コード縮小・難読化）とリソース縮小を有効にしています。ルールは `app/proguard-rules.pro` です。
+
+## 署名鍵（debugとreleaseは別の鍵）
+
+鍵と設定は `.local/`（git管理外）だけに置きます。値はコミット・表示・記録しないでください。
+
+- debug用: `.local/otona.keystore`。`.local/signing.properties` の `storePassword` / `keyAlias` / `keyPassword` で指定します。端末を替えても同じ鍵で上書きインストールできます。
+- release用: 別の鍵 `.local/release.keystore`（置き場所は `release.storeFile` で変更可）。同じ `signing.properties` に次のキーを書きます。
+  - `release.storeFile`（省略時は `.local/release.keystore`）
+  - `release.storePassword`
+  - `release.keyAlias`
+  - `release.keyPassword`
+- release用の鍵が未設定なら、`assembleRelease` は署名なしAPK（`app-release-unsigned.apk`）になります。debug鍵では署名しません。
+- 鍵の作成例（`.local/` の中で一度だけ実行。既存の鍵は上書きしないこと）:
+
+```bash
+keytool -genkeypair -v -keystore .local/release.keystore -alias <alias> -keyalg RSA -keysize 4096 -validity 10000
+```
+
+- Google Playに出すときはPlay App Signingを使い、この鍵はアップロード鍵として扱うのを推奨します。鍵はパスワード管理ツールにもバックアップしてください。
