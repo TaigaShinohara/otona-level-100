@@ -48,6 +48,15 @@ class ProgressStore(context: Context) {
         get() = prefs.getInt("evolution_path", 0)
         set(v) = prefs.edit().putInt("evolution_path", v).apply()
 
+    /**
+     * 端末AIの確定状態キャッシュ（v0.22.0）：""=未確定 /
+     * "available" / "needs_download" / "unavailable"。
+     * 確定状態では状態確認APIの呼び出しを省く（組み込みガイドの型）。
+     */
+    var aiStatusCache: String
+        get() = prefs.getString("ai_status_cache", "") ?: ""
+        set(v) = prefs.edit().putString("ai_status_cache", v).apply()
+
     fun stateFor(id: String): ReviewLogic.State? {
         val raw = prefs.getString("q_$id", null) ?: return null
         val parts = raw.split(",")

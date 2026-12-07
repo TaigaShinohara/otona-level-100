@@ -135,6 +135,25 @@ class UiVerificationTest {
     }
 
     @Test
+    fun aiDiagnosticsScreenOpensFromHomeChip() {
+        val activity = launch()
+        val chip = allViews(activity.window.decorView).filterIsInstance<TextView>()
+            .firstOrNull { it.text.toString() == "端末AIの状態を確認" }
+        assertTrue("AI chip not found on home (texts=${texts(activity)})", chip != null)
+        chip!!.performClick()
+        settle(activity)
+        // 診断画面が開き、3点セットのボタンと状態表示があること。
+        // Robolectric には AICore が無いので状態は「使えません／確認できません」
+        // のどちらかになるが、画面が落ちずに表示されることが本質。
+        assertNoCollapse(activity, "端末AI", "状態：")
+        assertTrue("prepare button missing (texts=${texts(activity)})",
+            texts(activity).any { it == "モデルを準備" })
+        assertTrue("verify button missing (texts=${texts(activity)})",
+            texts(activity).any { it == "生成を試す" })
+        capture(activity, "ai-diagnostics")
+    }
+
+    @Test
     fun homeStartAndResumeFitWithoutScrollingDuringSeason() {
         SystemClock.setCurrentTimeMillis(
             java.time.Instant.parse("2026-11-29T08:00:00Z").toEpochMilli())

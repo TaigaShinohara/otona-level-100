@@ -26,8 +26,8 @@ android {
         applicationId = "com.taigashinohara.otonalevel100"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.21.2"
+        versionCode = 28
+        versionName = "0.22.0"
     }
 
     signingConfigs {
@@ -46,7 +46,11 @@ android {
             if (hasPersistentSigning) signingConfig = signingConfigs.getByName("persistent")
         }
         release {
+            // 端末AI（ML Kit GenAI）の組み込みガイドの鉄則：R8 が ML Kit の
+            // クラスを変換すると AICore 連携が壊れ、実機で生成だけが静かに
+            // 死ぬ。release では minify/shrink ともに明示 OFF にする。
             isMinifyEnabled = false
+            isShrinkResources = false
             if (hasPersistentSigning) signingConfig = signingConfigs.getByName("persistent")
         }
     }
@@ -95,6 +99,9 @@ tasks.register("writeTestClasspath") {
 
 dependencies {
     implementation("androidx.activity:activity:1.10.1")
+    // 端末AI（Gemini Nano / AICore）。結果画面の「端末AIのひとこと」生成に
+    // 使う。使えない端末では従来のルールベースの褒め言葉へ倒れる。
+    implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.35.0")

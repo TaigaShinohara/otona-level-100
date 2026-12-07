@@ -28,6 +28,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import java.time.LocalDate
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Otona Level 100 v0.14.0.
@@ -264,6 +268,14 @@ class MainActivity : ComponentActivity() {
     private var sResults = CharArray(0)
     private var sStartGrads: List<Int> = emptyList()
     private var showingResult = false
+    // 端末AI（v0.22.0）：結果画面の「ひとこと」。生成は端末AIに任せ、
+    // 使えない端末では枠ごと出さない（従来の褒め言葉がそのまま残る）。
+    private val aiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val onDeviceAi by lazy {
+        OnDeviceAi(MlKitOnDeviceClient(), { store.aiStatusCache }, { store.aiStatusCache = it })
+    }
+    private var sAiComment: String? = null
+    private var sAiRequested = false
     private val backToHome = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = showScreen(0)
     }
@@ -710,6 +722,110 @@ class MainActivity : ComponentActivity() {
             col.addView(card, clp)
             evoCard = card
         }
+        // 端末AIの診断への小さな入り口（v0.22.0）。モデルの準備はここからだけ。
+        val aiChip = label("端末AIの状態を確認", sizeSmall, grey).apply {
+            gravity = Gravity.CENTER
+            isClickable = true
+            contentDescription = "端末AIの状態を確認する"
+            setPadding(dp(12), dp(16), dp(12), dp(6))
+            setOnClickListener {
+                backToHome.isEnabled = true
+                setContent(buildAiDiagnostics())
+            }
+        }
+        val chipLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        chipLp.topMargin = dp(10)
+        col.addView(aiChip, chipLp)
+        return ScrollView(this).apply { addView(col) }
+    }
+
+    /**
+     * 端末AIの診断画面（v0.22.0、組み込みガイドの3点セット）：
+     * 状態確認／モデルを準備（DLはここからだけ）／生成を試す。
+     * ユーザー向け文面には状態の言葉だけを出し、失敗の詳細
+     * （例外名＋メッセージ）は下部に小さく保全表示する。
+     */
+    private fun buildAiDiagnostics(): View {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(20))
+        }
+        col.addView(label("端末AI", sizeHead, navy, bold = true))
+        col.addView(label("結果画面の「ひとこと」は、対応端末では端末の中のAIが作ります。通信はしません。", sizeSmall, grey))
+        val statusLabel = label("状態：確認中…", sizeBody, pal.textMain, bold = true)
+        val stLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        stLp.topMargin = dp(16)
+        col.addView(statusLabel, stLp)
+        val resultLabel = label("", sizeBody, pal.textMain)
+        val rLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        rLp.topMargin = dp(10)
+        col.addView(resultLabel, rLp)
+        val detailLabel = label("", sizeSmall, grey)
+        val dLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        dLp.topMargin = dp(10)
+        col.addView(detailLabel, dLp)
+
+        fun statusText(status: AiStatus): String = when (status) {
+            AiStatus.AVAILABLE -> "状態：使えます"
+            AiStatus.NEEDS_DOWNLOAD -> "状態：モデルの準備が必要です"
+            AiStatus.DOWNLOADING -> "状態：モデルをダウンロード中"
+            AiStatus.UNAVAILABLE -> "状態：この端末では使えません"
+            AiStatus.CHECK_FAILED -> "状態：確認できませんでした（生成は試せます）"
+        }
+        fun showDetail() {
+            detailLabel.text = onDeviceAi.lastErrorDetail
+                .takeIf { it.isNotEmpty() }?.let { "詳細：$it" } ?: ""
+        }
+        var gen = 0 // この画面を離れた後の非同期更新を捨てる世代番号
+        val prepareBtn = primaryButton("モデルを準備") {
+            val my = ++gen
+            statusLabel.text = "状態：モデルをダウンロード中…"
+            resultLabel.text = ""
+            aiScope.launch {
+                val ok = onDeviceAi.prepareModel()
+                if (my != gen) return@launch
+                statusLabel.text = if (ok) "状態：準備できました" else statusText(onDeviceAi.diagnose())
+                resultLabel.text = if (ok) "これからは結果画面で端末AIのひとことが出ます。" else "準備できませんでした。"
+                showDetail()
+            }
+        }
+        val pLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        pLp.topMargin = dp(18)
+        col.addView(prepareBtn, pLp)
+        val verifyBtn = secondaryButton("生成を試す") {
+            val my = ++gen
+            resultLabel.text = "生成中…"
+            aiScope.launch {
+                val text = onDeviceAi.verifyGeneration()
+                if (my != gen) return@launch
+                resultLabel.text = text?.let { "生成できました：「$it」" } ?: "生成できませんでした。"
+                if (text != null) statusLabel.text = "状態：使えます"
+                showDetail()
+            }
+        }
+        val vLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        vLp.topMargin = dp(10)
+        col.addView(verifyBtn, vLp)
+        val backBtn = secondaryButton("戻る") { showScreen(0) }
+        val bLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        bLp.topMargin = dp(18)
+        col.addView(backBtn, bLp)
+
+        val my = ++gen
+        aiScope.launch {
+            val status = onDeviceAi.cachedStatus() ?: onDeviceAi.diagnose()
+            if (my != gen) return@launch
+            statusLabel.text = statusText(status)
+            prepareBtn.visibility = if (status == AiStatus.NEEDS_DOWNLOAD) View.VISIBLE else View.GONE
+            showDetail()
+        }
         return ScrollView(this).apply { addView(col) }
     }
 
@@ -870,6 +986,7 @@ class MainActivity : ComponentActivity() {
         sItems = buildItems(picked)
         sIndex = 0; sCorrect = 0; sXp = 0; sStreak = 0
         sStartXp = store.xp; sMode = mode; sAnswered = false; sChosen = -1; sCounted = false
+        sAiComment = null; sAiRequested = false
         sStartLevel = currentLevel(sStartXp)
         sStartGrads = currentGradsSnapshot()
         sResults = CharArray(sItems.size) { '.' }
@@ -1377,6 +1494,44 @@ class MainActivity : ComponentActivity() {
         starLp.topMargin = dp(6); starLp.bottomMargin = dp(2)
         panel.addView(starRow, starLp)
         if (attempted > 0) panel.addView(label(Praise.resultLine(sCorrect, attempted), sizeBody, pal.goldText, bold = true))
+        // ---- 端末AIのひとこと (v0.22.0): 端末AIが使える端末でのみ、
+        // 成績に合わせた一言を生成して出す。生成できなければ枠ごと消え、
+        // 上の褒め言葉（ルールベース）がそのまま残る。 ----
+        if (attempted > 0) {
+            val aiBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+            }
+            aiBox.addView(label("端末AIのひとこと", sizeSmall, pal.goldText, bold = true))
+            val aiBody = label(sAiComment ?: "考え中…", sizeBody, pal.textMain)
+            aiBody.gravity = Gravity.CENTER
+            aiBox.addView(aiBody)
+            val aiLp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            aiLp.topMargin = dp(8)
+            aiBox.visibility = if (sAiComment != null || justFinished) View.VISIBLE else View.GONE
+            panel.addView(aiBox, aiLp)
+            if (justFinished && sAiComment == null && !sAiRequested) {
+                sAiRequested = true
+                val bestGenre = Questions.categories.maxByOrNull { cat ->
+                    sItems.indices.count { sItems[it].q.category == cat && sResults.getOrNull(it) == '1' }
+                }?.takeIf { cat ->
+                    sItems.indices.any { sItems[it].q.category == cat && sResults.getOrNull(it) == '1' }
+                }
+                val stats = SessionStats(sCorrect, attempted, bestGenre, newLevel,
+                    LevelSystem.titleForLevel(newLevel), leveledUp)
+                aiScope.launch {
+                    val text = onDeviceAi.sessionComment(stats)
+                    if (text != null) {
+                        sAiComment = text
+                        if (showingResult) aiBody.text = text
+                    } else if (showingResult) {
+                        aiBox.visibility = View.GONE
+                    }
+                }
+            }
+        }
         // Fanfare for the big finishes (v0.13.0): a level-up or a perfect
         // set, once, when the set has just been completed.
         if (justFinished && (leveledUp || (attempted > 0 && skipped == 0 && sCorrect == attempted))) {
