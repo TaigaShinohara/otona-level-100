@@ -32,6 +32,27 @@ object LevelSystem {
         else -> 60
     }
 
+    /**
+     * XP for one counted correct answer: base (review/new), +streak bonus on
+     * every 3rd correct in a row ([streakAfter] already includes this answer),
+     * +beginner bonus while [levelBefore] is below [BEGINNER_LEVEL].
+     */
+    fun xpGain(isReview: Boolean, streakAfter: Int, levelBefore: Int): Int {
+        var gain = if (isReview) XP_REVIEW_CORRECT else XP_NEW_CORRECT
+        if (streakAfter % 3 == 0) gain += XP_STREAK_BONUS
+        if (levelBefore < BEGINNER_LEVEL) gain += XP_BEGINNER_BONUS
+        return gain
+    }
+
+    /** Result of [addXp]: new total XP and the never-decrease level floor. */
+    data class Progress(val xp: Int, val levelFloor: Int)
+
+    /** Adds [gain] XP and raises the floor to the level reached (never lowers it). */
+    fun addXp(xp: Int, floor: Int, gain: Int): Progress {
+        val newXp = xp + gain
+        return Progress(newXp, levelForXp(newXp, floor))
+    }
+
     /** Cumulative XP at which [level] starts (level 1 starts at 0). */
     fun cumulativeXp(level: Int): Int {
         var sum = 0
@@ -113,6 +134,18 @@ object ReviewLogic {
      */
     fun onSpotCheckMiss(state: State, today: Long): State =
         state.copy(dueDay = today + SPOT_CONFIRM_DAYS)
+
+    /**
+     * Whether a wrong answer is a spot-check miss ([onSpotCheckMiss]).
+     * Only a miss that is genuinely a spot check counts: the graduated
+     * question's +21-day check is due ([isSpotCheckDue]), or it is already
+     * awaiting confirmation. Missing a graduated question off-schedule
+     * (e.g. genre practice) is plain practice — the schedule is NOT pulled
+     * forward and no confirmation is queued, consistent with off-schedule
+     * answers earning no XP and not advancing the box.
+     */
+    fun isSpotCheckMiss(state: State?, correct: Boolean, awaitingConfirmation: Boolean, today: Long): Boolean =
+        !correct && state != null && (awaitingConfirmation || isSpotCheckDue(state, today))
 
     /**
      * Graduated after 3 consecutive correct answers AND reaching box 3

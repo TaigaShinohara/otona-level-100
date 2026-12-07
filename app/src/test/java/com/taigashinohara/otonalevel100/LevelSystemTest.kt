@@ -2,6 +2,8 @@ package com.taigashinohara.otonalevel100
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,6 +73,38 @@ class LevelSystemTest {
         assertTrue(LevelSystem.progressInLevel(1000, floor = 50) in 0..100)
         assertTrue(LevelSystem.xpToNextLevel(1000, floor = 50) > 0)
         assertEquals(100, LevelSystem.levelForXp(LevelSystem.totalXpToMax(), floor = 50))
+    }
+}
+
+class XpGainTest {
+    @Test fun baseGainWithoutBonuses() {
+        assertEquals(LevelSystem.XP_NEW_CORRECT, LevelSystem.xpGain(false, 1, 20))
+        assertEquals(LevelSystem.XP_REVIEW_CORRECT, LevelSystem.xpGain(true, 2, 20))
+    }
+
+    @Test fun streakBonusEveryThirdCorrect() {
+        assertEquals(LevelSystem.XP_NEW_CORRECT + LevelSystem.XP_STREAK_BONUS, LevelSystem.xpGain(false, 3, 20))
+        assertEquals(LevelSystem.XP_NEW_CORRECT + LevelSystem.XP_STREAK_BONUS, LevelSystem.xpGain(false, 6, 20))
+    }
+
+    @Test fun beginnerBonusOnlyBelowBeginnerLevel() {
+        assertEquals(LevelSystem.XP_NEW_CORRECT + LevelSystem.XP_BEGINNER_BONUS,
+            LevelSystem.xpGain(false, 1, LevelSystem.BEGINNER_LEVEL - 1))
+        assertEquals(LevelSystem.XP_NEW_CORRECT, LevelSystem.xpGain(false, 1, LevelSystem.BEGINNER_LEVEL))
+        assertEquals(LevelSystem.XP_NEW_CORRECT + LevelSystem.XP_STREAK_BONUS + LevelSystem.XP_BEGINNER_BONUS,
+            LevelSystem.xpGain(false, 3, 1))
+    }
+
+    @Test fun addXpRaisesFloorWhenLevelUp() {
+        val p = LevelSystem.addXp(15, 1, 10) // 25 XP >= 20 -> Lv2
+        assertEquals(25, p.xp)
+        assertEquals(2, p.levelFloor)
+    }
+
+    @Test fun addXpKeepsHigherFloor() {
+        val p = LevelSystem.addXp(0, 30, 10)
+        assertEquals(10, p.xp)
+        assertEquals(30, p.levelFloor)
     }
 }
 
@@ -377,6 +411,34 @@ class ReviewLogicTest {
         assertFalse(ReviewLogic.isDue(s, 13L))
         assertTrue(ReviewLogic.isSpotCheckDue(s, 13L))
     }
+
+    // 期日外の練習ミスは抜き打ちミスにしない（予定の前倒し・確認待ちを作らない）
+    @Test fun dueSpotCheckMissIsASpotCheckMiss() {
+        val g = ReviewLogic.State(box = 5, dueDay = 10L, streak = 5)
+        assertTrue(ReviewLogic.isSpotCheckMiss(g, correct = false, awaitingConfirmation = false, today = 10L))
+    }
+
+    @Test fun offScheduleMissOfGraduatedIsPracticeNotSpotCheckMiss() {
+        val g = ReviewLogic.State(box = 5, dueDay = 31L, streak = 5)
+        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = false, awaitingConfirmation = false, today = 20L))
+    }
+
+    @Test fun missWhileAwaitingConfirmationIsSpotCheckMissEvenBeforeItsDay() {
+        val g = ReviewLogic.State(box = 5, dueDay = 13L, streak = 5)
+        assertTrue(ReviewLogic.isSpotCheckMiss(g, correct = false, awaitingConfirmation = true, today = 11L))
+    }
+
+    @Test fun correctAnswerIsNeverASpotCheckMiss() {
+        val g = ReviewLogic.State(box = 5, dueDay = 10L, streak = 5)
+        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = true, awaitingConfirmation = true, today = 10L))
+        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = true, awaitingConfirmation = false, today = 10L))
+    }
+
+    @Test fun nonGraduatedAndUnseenMissesAreNotSpotCheckMisses() {
+        val learning = ReviewLogic.State(box = 2, dueDay = 5L, streak = 1)
+        assertFalse(ReviewLogic.isSpotCheckMiss(learning, correct = false, awaitingConfirmation = false, today = 9L))
+        assertFalse(ReviewLogic.isSpotCheckMiss(null, correct = false, awaitingConfirmation = false, today = 9L))
+    }
 }
 
 class LocalDayTest {
@@ -396,6 +458,13 @@ class LocalDayTest {
 }
 
 class QuestionsTest {
+    @Test fun poolIdsAreUniqueAndByIdResolvesEveryQuestion() {
+        val dup = Questions.pool.groupBy { it.id }.filterValues { it.size > 1 }.keys
+        assertTrue("duplicate ids: $dup", dup.isEmpty())
+        Questions.pool.forEach { q -> assertSame("id=${q.id}", q, Questions.byId(q.id)) }
+        assertNull(Questions.byId("__no_such_id__"))
+    }
+
     @Test fun poolHasFourPerCategoryAndOneCardMinimum() {
         // v0.21.0: six new categories at 20 each; pool grew to 424.
         assertEquals(424, Questions.all.size)
@@ -482,5 +551,57 @@ class SessionGrowthTest {
         assertEquals(2, g[0].gradDelta)
         assertEquals(0, g[0].bookDelta) // total 0 -> no books either side
         assertEquals(0, g[1].gradDelta) // missing entries read as 0
+    }
+
+    // --- SessionRestore: ID欠落ありの復元で results / index / 正解数が整合する ---
+
+    @Test fun compactDropsResultsAndIndexTogether() {
+        // 5問 "1 0 - 1 ." のうち位置1と3が消えた。残りは位置0,2,4。
+        val c = SessionRestore.compact({ it != 1 && it != 3 }, 5, 4, "10-1.", 2)
+        assertEquals(listOf(0, 2, 4), c.keptPositions)
+        assertEquals("1-.", c.results)
+        assertEquals(2, c.index) // 元の位置4(未回答)は新しい位置2
+        assertEquals(1, c.correct) // 残った '1' は位置0のみ
+        assertFalse(c.currentDropped)
+    }
+
+    @Test fun compactWhenCurrentItemDroppedPointsToNextKept() {
+        val c = SessionRestore.compact({ it != 2 }, 4, 2, "11..", 2)
+        assertEquals("11.", c.results)
+        assertEquals(2, c.index) // 消えた現在項目の次(元3)を指す
+        assertTrue(c.currentDropped)
+    }
+
+    @Test fun compactAllKeptIsIdentity() {
+        val c = SessionRestore.compact({ true }, 3, 1, "1-.", 1)
+        assertEquals("1-.", c.results)
+        assertEquals(1, c.index)
+        assertEquals(1, c.correct)
+    }
+
+    @Test fun compactFinishedSessionKeepsIndexAtEnd() {
+        val c = SessionRestore.compact({ it != 0 }, 3, 3, "011", 2)
+        assertEquals("11", c.results)
+        assertEquals(2, c.index)
+        assertEquals(2, c.correct)
+        assertFalse(c.currentDropped)
+    }
+
+    @Test fun compactHandlesShortResultsAndLegacyEmpty() {
+        val short = SessionRestore.compact({ it != 0 }, 3, 0, "1", 1)
+        assertEquals("..", short.results)
+        assertEquals(0, short.correct)
+        val legacy = SessionRestore.compact({ it != 0 }, 3, 1, "", 1)
+        assertEquals("..", legacy.results)
+        assertEquals(1, legacy.correct) // 旧形式は保存値を使う
+        assertEquals(0, SessionRestore.compact({ true }, 2, -5, "", -3).index)
+        assertEquals(0, SessionRestore.compact({ true }, 2, -5, "", -3).correct)
+    }
+
+    @Test fun compactAllDroppedIsEmpty() {
+        val c = SessionRestore.compact({ false }, 2, 1, "10", 1)
+        assertTrue(c.keptPositions.isEmpty())
+        assertEquals("", c.results)
+        assertEquals(0, c.index)
     }
 }

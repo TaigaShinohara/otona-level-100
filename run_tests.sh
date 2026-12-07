@@ -1,5 +1,15 @@
 #!/bin/bash
-# Run ALL unit tests (logic + Robolectric UI verification) with JUnitCore.
+# Run ALL unit tests (logic + Robolectric UI verification).
+#
+# Two routes:
+# 1. Build VM (~/workspace/tools/with-build-lock.sh exists): JUnitCore direct
+#    execution with JDK 21 from ~/workspace/tools (described below).
+# 2. Any other machine (e.g. a Mac): falls back to
+#    `./build.sh :app:testDebugUnitTest`; extra arguments are passed to Gradle.
+#    Needs JDK 21 in JAVA_HOME for the full suite (UiVerificationTest
+#    runs Robolectric SDK 36, which refuses Java 17; JDK 17 builds the app), ANDROID_HOME and GRADLE_BIN (or `gradle` on PATH).
+#
+# The rest of this comment is about route 1 only.
 #
 # Why not `gradle testDebugUnitTest`? On the build VM the Gradle test
 # executor's result channel (loopback) is intercepted and the executor dies

@@ -901,8 +901,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun restoreSession(saved: ProgressStore.SavedSession) {
-        sItems = saved.items.mapNotNull { item ->
-            val q = Questions.byId(item.qid) ?: return@mapNotNull null
+        // 消えた問題IDは項目・results・index を同じ位置で一緒に詰める（SessionRestore）。
+        val resolved = saved.items.map { item ->
+            val q = Questions.byId(item.qid) ?: return@map null
             if (q.type == QType.CARD || item.order.size != q.choices.size ||
                 item.order.toSet() != q.choices.indices.toSet()) {
                 SItem(q, emptyList(), q.choices, q.answerIndex)
@@ -910,18 +911,25 @@ class MainActivity : ComponentActivity() {
                 SItem(q, item.order, item.order.map { q.choices[it] }, item.order.indexOf(q.answerIndex))
             }
         }
-        sIndex = saved.index.coerceAtLeast(0); sCorrect = saved.correct; sXp = saved.xp
+        val compact = SessionRestore.compact(
+            { resolved[it] != null }, resolved.size, saved.index, saved.results, saved.correct
+        )
+        sItems = compact.keptPositions.map { resolved[it]!! }
+        sIndex = compact.index; sCorrect = compact.correct; sXp = saved.xp
         sStreak = saved.streak; sStartXp = saved.startXp; sMode = saved.mode
         // A floor above today's raw level was carried over from an earlier XP curve.
         val currentRawLevel = LevelSystem.levelForXp(store.xp)
         sStartLevel = saved.startLevel ?: if (store.levelFloor > currentRawLevel) store.levelFloor
             else LevelSystem.levelForXp(sStartXp)
-        sAnswered = saved.answered; sChosen = saved.chosen; sCounted = saved.counted
+        // 現在の問題が消えた場合、その回答状態は別の問題に引き継がない。
+        sAnswered = saved.answered && !compact.currentDropped
+        sChosen = if (compact.currentDropped) -1 else saved.chosen
+        sCounted = saved.counted
         // Saves from before v0.17.0 have no snapshot: fall back to "now", so
         // the growth section simply reports no delta for a resumed session.
         sStartGrads = if (saved.startGrads.size == Questions.categories.size) saved.startGrads
             else currentGradsSnapshot()
-        sResults = CharArray(sItems.size) { i -> saved.results.getOrNull(i) ?: '.' }
+        sResults = compact.results.toCharArray()
     }
 
     private fun resumeSavedSession() {
@@ -1295,12 +1303,16 @@ class MainActivity : ComponentActivity() {
         // check, or one already awaiting confirmation — never revokes the
         // graduation. It only asks for a confirmation a few days later, so
         // the bookshelf never loses a book.
-        val spotMiss = !correct && before != null &&
-            (ReviewLogic.isGraduated(before) || isConfirmation)
-        if (spotMiss) {
+        // Only a miss on a DUE spot check (or on a question already awaiting
+        // confirmation) counts; an off-schedule practice miss of a graduated
+        // question leaves its schedule and flag untouched.
+        val spotMiss = ReviewLogic.isSpotCheckMiss(before, correct, isConfirmation, today)
+        val practiceMissOfGraduated = !correct && !spotMiss && before != null &&
+            ReviewLogic.isGraduated(before)
+        if (spotMiss && before != null) {
             store.saveState(q.id, ReviewLogic.onSpotCheckMiss(before, today))
             store.setConfirm(q.id, true)
-        } else if (!correct || dueOrNew) {
+        } else if (!practiceMissOfGraduated && (!correct || dueOrNew)) {
             store.saveState(q.id, ReviewLogic.onAnswer(before ?: ReviewLogic.initial(today), correct, today))
             if (correct && isConfirmation) store.setConfirm(q.id, false)
         }
@@ -1316,13 +1328,9 @@ class MainActivity : ComponentActivity() {
             // before this fix it could be farmed to inflate the level.
             if (dueOrNew) {
                 sStreak += 1
-                var gain = if (isReview) LevelSystem.XP_REVIEW_CORRECT else LevelSystem.XP_NEW_CORRECT
-                if (sStreak % 3 == 0) gain += LevelSystem.XP_STREAK_BONUS
-                // v0.18.0 (案7): beginner bonus — the first levels fly by,
-                // so the first evolution arrives within a few days.
-                if (currentLevel() < LevelSystem.BEGINNER_LEVEL) gain += LevelSystem.XP_BEGINNER_BONUS
-                sXp += gain
-                store.xp += gain
+                // XP, streak/beginner bonuses and the level floor are
+                // computed and persisted together in ProgressStore.addXp.
+                sXp += store.addXp(isReview, sStreak)
             }
         } else {
             sStreak = 0

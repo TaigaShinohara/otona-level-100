@@ -43,6 +43,17 @@ class ProgressStore(context: Context) {
         get() = prefs.getInt("level_floor", 1)
         set(v) = prefs.edit().putInt("level_floor", v).apply()
 
+    /**
+     * Adds XP and raises [levelFloor] in a single atomic edit, so the two
+     * values can never be persisted out of step. Returns the XP actually added.
+     */
+    fun addXp(isReview: Boolean, streakAfter: Int): Int {
+        val gain = LevelSystem.xpGain(isReview, streakAfter, LevelSystem.levelForXp(xp, levelFloor))
+        val p = LevelSystem.addXp(xp, levelFloor, gain)
+        prefs.edit().putInt("xp", p.xp).putInt("level_floor", p.levelFloor).apply()
+        return gain
+    }
+
     /** Mascot evolution path (v0.14.0): 0 undecided / 1 cute / 2 cool. */
     var evolutionPath: Int
         get() = prefs.getInt("evolution_path", 0)
@@ -137,9 +148,10 @@ class ProgressStore(context: Context) {
     fun loadSession(): SavedSession? {
         val raw = prefs.getString("s_items", null) ?: return null
         if (raw.isBlank()) return null
-        val items = raw.split(";").mapNotNull { part ->
+        val items = raw.split(";").map { part ->
             val kv = part.split(":")
-            if (kv.size != 2) return@mapNotNull null
+            // 壊れた項目も位置を保つ（results は位置対応）。復元側で未解決IDとして除かれる。
+            if (kv.size != 2) return@map SavedItem("", emptyList())
             val order = if (kv[1].isBlank()) emptyList()
                 else kv[1].split(",").mapNotNull { it.toIntOrNull() }
             SavedItem(kv[0], order)
