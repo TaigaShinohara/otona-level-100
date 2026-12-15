@@ -29,7 +29,10 @@ class ProgressStore(context: Context) {
         get() = prefs.getLong("last_daily_day", -1L)
         set(v) = prefs.edit().putLong("last_daily_day", v).apply()
 
-    /** Whether the review-mechanics intro has been shown in full (UX3-05). */
+    /**
+     * 以前は復習の説明を1回見たあとに隠すため使っていた。
+     * 説明は毎回出すようにしたので、もう読まない。保存済みの値は消さない。
+     */
     var reviewIntroSeen: Boolean
         get() = prefs.getBoolean("review_intro_seen", false)
         set(v) = prefs.edit().putBoolean("review_intro_seen", v).apply()
