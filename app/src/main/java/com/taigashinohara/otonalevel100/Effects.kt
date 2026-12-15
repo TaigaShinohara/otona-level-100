@@ -17,6 +17,24 @@ import kotlin.math.sin
  * audio device can never break the quiz flow. Wrong answers get nothing —
  * celebration is a reward, never a punishment signal.
  */
+/**
+ * スマホのマナーに合わせる。サイレントでは音も振動も出さない。
+ * マナー（バイブ）では振動だけ。音を出すのは通常モードのときだけ。
+ * 設定画面は足さない。端末のモードが正です。
+ */
+object SoundPolicy {
+    fun allowsSound(context: Context): Boolean = ringer(context) == AudioManager.RINGER_MODE_NORMAL
+
+    fun allowsHaptic(context: Context): Boolean = ringer(context) != AudioManager.RINGER_MODE_SILENT
+
+    private fun ringer(context: Context): Int = try {
+        (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode
+            ?: AudioManager.RINGER_MODE_NORMAL
+    } catch (e: Exception) {
+        AudioManager.RINGER_MODE_NORMAL
+    }
+}
+
 object Haptics {
     private fun vibrator(context: Context): Vibrator? = try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -31,6 +49,7 @@ object Haptics {
 
     /** Short happy tick for a correct answer. */
     fun tick(context: Context) {
+        if (!SoundPolicy.allowsHaptic(context)) return
         try {
             val v = vibrator(context) ?: return
             if (!v.hasVibrator()) return
@@ -42,6 +61,7 @@ object Haptics {
 
     /** Little fanfare pattern for level-ups and perfect sets. */
     fun fanfare(context: Context) {
+        if (!SoundPolicy.allowsHaptic(context)) return
         try {
             val v = vibrator(context) ?: return
             if (!v.hasVibrator()) return
@@ -92,9 +112,15 @@ object Chime {
         }.start()
     }
 
-    /** Two bright notes for a correct answer. */
-    fun correct() = play(listOf(880.0 to 90, 1318.5 to 140))
+    /** Two bright notes for a correct answer. Silent and vibrate modes stay quiet. */
+    fun correct(context: Context) {
+        if (!SoundPolicy.allowsSound(context)) return
+        play(listOf(880.0 to 90, 1318.5 to 140))
+    }
 
     /** Rising three notes for a level-up / perfect set. */
-    fun levelUp() = play(listOf(659.3 to 90, 880.0 to 90, 1318.5 to 200))
+    fun levelUp(context: Context) {
+        if (!SoundPolicy.allowsSound(context)) return
+        play(listOf(659.3 to 90, 880.0 to 90, 1318.5 to 200))
+    }
 }

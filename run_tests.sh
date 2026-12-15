@@ -77,4 +77,5 @@ cd app
   com.taigashinohara.otonalevel100.LocalDayTest \
   com.taigashinohara.otonalevel100.UiVerificationTest \
   com.taigashinohara.otonalevel100.OnDeviceAiTest \
+  com.taigashinohara.otonalevel100.SoundPolicyTest \
   com.taigashinohara.otonalevel100.OwlPreviewScratchTest
