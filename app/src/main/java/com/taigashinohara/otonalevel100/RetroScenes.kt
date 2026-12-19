@@ -185,7 +185,7 @@ internal class WheelScene(
         arrange()
     }
 
-    private fun pick(i: Int) {
+    fun pick(i: Int) {
         val n = names.size
         var d = i - selected
         if (d > n / 2) d -= n
