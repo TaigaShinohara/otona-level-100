@@ -128,12 +128,6 @@ class PraiseTest {
         assertTrue(Praise.resultLine(1, 5).isNotBlank())
         assertTrue(Praise.resultLine(0, 5).contains("伸びしろ"))
     }
-
-    @Test fun confettiScalesWithScore() {
-        assertEquals(10, Praise.confettiPieces(0))
-        assertEquals(49, Praise.confettiPieces(5))
-        assertEquals(35, Praise.confettiPieces(3))
-    }
 }
 
 class OwlGrowthTest {
@@ -198,8 +192,8 @@ class SeasonalTest {
 
     @Test fun seasonalPoolIsValidAndSeparate() {
         assertEquals(24, Questions.seasonal.size)
-        assertEquals(424, Questions.all.size)
-        assertEquals(448, Questions.pool.size)
+        assertEquals(564, Questions.all.size)
+        assertEquals(588, Questions.pool.size)
         Questions.seasonal.forEach { q ->
             assertEquals("q=${q.id}", 4, q.choices.size)
             assertTrue("q=${q.id}", q.answerIndex in q.choices.indices)
@@ -211,24 +205,6 @@ class SeasonalTest {
             ev.questionIds.forEach { id -> assertTrue("id=$id", Questions.byId(id) != null) }
         }
         assertEquals(Questions.pool.size, Questions.pool.map { it.id }.distinct().size)
-    }
-}
-
-class BookshelfTest {
-    @Test fun booksFillWithGraduationRatio() {
-        assertEquals(0, Bookshelf.booksFor(0, 20))
-        assertEquals(5, Bookshelf.booksFor(10, 20))
-        assertEquals(9, Bookshelf.booksFor(19, 20))
-        assertEquals(10, Bookshelf.booksFor(20, 20))
-        assertEquals(5, Bookshelf.booksFor(12, 24))
-        assertEquals(0, Bookshelf.booksFor(0, 0))
-    }
-
-    @Test fun completeOnlyAtFullGraduation() {
-        assertTrue(Bookshelf.isComplete(20, 20))
-        assertTrue(Bookshelf.isComplete(24, 24))
-        assertFalse(Bookshelf.isComplete(19, 20))
-        assertFalse(Bookshelf.isComplete(0, 0))
     }
 }
 
@@ -466,12 +442,14 @@ class QuestionsTest {
     }
 
     @Test fun poolHasFourPerCategoryAndOneCardMinimum() {
-        // v0.21.0: six new categories at 20 each; pool grew to 424.
-        assertEquals(424, Questions.all.size)
+        // 18 categories: 5 core + 13 additional at 20 each = 564 base questions.
+        assertEquals(564, Questions.all.size)
         val expected = mapOf(
             "敬語" to 64, "マナー" to 60, "漢字" to 60, "標識・交通" to 60, "社会・お金" to 60,
             "デジタル・ネット" to 20, "防災・安全" to 20, "食べ物・グルメ" to 20,
-            "ことわざ" to 20, "健康・医療" to 20, "地理・旅" to 20)
+            "ことわざ" to 20, "健康・医療" to 20, "地理・旅" to 20,
+            "暮らし・家事" to 20, "契約・法律" to 20, "生活の科学・天気" to 20, "仕事・ビジネス" to 20,
+            "数字・単位・データ" to 20, "経済・ニュース" to 20, "カタカナ語・和製英語" to 20)
         Questions.categories.forEach { cat ->
             assertEquals("cat=$cat", expected[cat], Questions.all.count { it.category == cat })
         }
@@ -513,9 +491,9 @@ class QuestionsTest {
         // Design v1.3 §3.5: every question carries a tag (1 easy, 2 normal,
         // 3 hard); the counts are the approved tagging pass of 2026-11-26.
         assertTrue(Questions.all.all { it.difficulty in 1..3 })
-        assertEquals(151, Questions.all.count { it.difficulty == 1 })
-        assertEquals(176, Questions.all.count { it.difficulty == 2 })
-        assertEquals(97, Questions.all.count { it.difficulty == 3 })
+        assertEquals(200, Questions.all.count { it.difficulty == 1 })
+        assertEquals(225, Questions.all.count { it.difficulty == 2 })
+        assertEquals(139, Questions.all.count { it.difficulty == 3 })
     }
 
     @Test fun shuffledChoicesKeepTheSameCorrectAnswer() {
@@ -531,28 +509,7 @@ class QuestionsTest {
     }
 }
 
-class SessionGrowthTest {
-    @Test fun growthReportsGraduationAndBookDeltas() {
-        val g = SessionGrowth.growth(
-            beforeGrads = listOf(0, 10, 20),
-            afterGrads = listOf(2, 10, 20),
-            totals = listOf(20, 20, 20)
-        )
-        assertEquals(2, g[0].gradDelta)
-        assertEquals(1, g[0].bookDelta) // 0 books -> 1 book (2/20)
-        assertEquals(0, g[1].gradDelta)
-        assertEquals(0, g[1].bookDelta)
-        assertEquals(0, g[2].gradDelta)
-        assertEquals(0, g[2].bookDelta)
-    }
-
-    @Test fun growthHandlesMissingAndZeroTotals() {
-        val g = SessionGrowth.growth(listOf(1), listOf(3), listOf(0, 20))
-        assertEquals(2, g[0].gradDelta)
-        assertEquals(0, g[0].bookDelta) // total 0 -> no books either side
-        assertEquals(0, g[1].gradDelta) // missing entries read as 0
-    }
-
+class SessionRestoreTest {
     // --- SessionRestore: ID欠落ありの復元で results / index / 正解数が整合する ---
 
     @Test fun compactDropsResultsAndIndexTogether() {

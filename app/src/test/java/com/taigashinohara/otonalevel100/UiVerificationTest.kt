@@ -216,8 +216,9 @@ class UiVerificationTest {
         fun chooseCategory() {
             click(activity, "カテゴリ")
             allViews(activity.window.decorView).first {
-                it.contentDescription?.startsWith("地理・旅 に挑戦") == true
+                it.contentDescription?.startsWith("地理・旅。") == true
             }.performClick()
+            click(activity, "このジャンルに挑戦")
         }
 
         chooseCategory()
@@ -284,7 +285,7 @@ class UiVerificationTest {
 
         val reopened = launch()
         click(reopened, "結果を見る")
-        assertTrue(texts(reopened).any { it.startsWith("レベルアップ！ Lv. 2") })
+        assertTrue(texts(reopened).containsAll(listOf("レベルアップ！", "Lv. 2")))
         capture(reopened, "level-up")
     }
 
@@ -336,8 +337,10 @@ class UiVerificationTest {
         val category = launchWithQuestion("health8")
         val tag = allViews(category.window.decorView).filterIsInstance<TextView>()
             .first { it.text == "健康・医療" }
-        val categoryColors = requireNotNull((tag.background as android.graphics.drawable.GradientDrawable).colors)
-        assertTrue(categoryColors.all { contrastBetween(tag.currentTextColor, it) >= 4.5 })
+        // The genre is written straight onto the mint poster and its lighter rays.
+        listOf("#8DB9A0", "#A9CBAE").forEach {
+            assertTrue(contrastBetween(tag.currentTextColor, Color.parseColor(it)) >= 4.5)
+        }
 
         val speed = launchWithQuestion("sign55")
         click(speed, "30km/h")
@@ -491,7 +494,7 @@ class UiVerificationTest {
             click(home, "復習")
             assertTrue("help disappeared on the second visit", texts(home).any { it.contains("3回続けて正解すると卒業") })
             click(home, "カテゴリ")
-            assertTrue(texts(home).any { it.contains("覚えた問題の割合") })
+            assertTrue(texts(home).any { it == "覚えた" })
             capture(home, "beginner-categories-font13")
             click(home, "ホーム")
             click(home, "今日の5問をはじめる")

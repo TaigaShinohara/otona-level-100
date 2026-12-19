@@ -217,9 +217,6 @@ object Praise {
         correct >= 1 -> "おつかれさま！間違えた問題は、また会える"
         else -> "おつかれさま！間違いは伸びしろ。今日の分は完了"
     }
-
-    /** Confetti amount scales with the score (UX3-09 follow-up in v0.13.0). */
-    fun confettiPieces(correct: Int): Int = if (correct <= 0) 10 else 14 + correct * 7
 }
 
 /**
@@ -282,20 +279,6 @@ object OwlGrowth {
             else -> "立派なオトナ"
         }
     }
-}
-
-/**
- * The home-screen bookshelf (v0.14.0, concept D chosen by the user): one
- * shelf per category, books fill in with the graduation ratio, and a
- * completed category earns a gold book. Pure math, unit-testable.
- */
-object Bookshelf {
-    const val BOOKS_PER_SHELF = 10
-
-    fun booksFor(graduated: Int, total: Int): Int =
-        if (total <= 0) 0 else (graduated * BOOKS_PER_SHELF / total).coerceIn(0, BOOKS_PER_SHELF)
-
-    fun isComplete(graduated: Int, total: Int): Boolean = total > 0 && graduated >= total
 }
 
 /**
@@ -445,26 +428,4 @@ object SessionDesign {
         result += closer
         return result
     }
-}
-
-/**
- * Per-genre growth across one session (v0.17.0, for the result screen):
- * how many questions graduated and how many bookshelf books appeared,
- * per category, between the session-start snapshot and now. Books are a
- * pure function of graduated counts (Bookshelf.booksFor), so the deltas
- * always agree with the home bookshelf.
- */
-object SessionGrowth {
-    data class GenreGrowth(val gradDelta: Int, val bookDelta: Int)
-
-    fun growth(beforeGrads: List<Int>, afterGrads: List<Int>, totals: List<Int>): List<GenreGrowth> =
-        totals.indices.map { i ->
-            val before = beforeGrads.getOrElse(i) { 0 }
-            val after = afterGrads.getOrElse(i) { 0 }
-            val total = totals.getOrElse(i) { 0 }
-            GenreGrowth(
-                gradDelta = after - before,
-                bookDelta = Bookshelf.booksFor(after, total) - Bookshelf.booksFor(before, total)
-            )
-        }
 }
