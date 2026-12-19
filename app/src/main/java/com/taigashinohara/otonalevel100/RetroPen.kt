@@ -282,12 +282,14 @@ internal open class ArtStage(
 }
 
 /**
- * A scrolling page that opens with artwork: the artwork takes whatever height
+ * A scrolling page that opens with artwork: the artwork takes up to the height
  * the essential controls below it leave free, so the main button is on screen
  * without scrolling on small phones too.
  */
 internal class HeroPage(context: Context, private val hero: ArtStage, private val essential: View, rest: View?) : ViewGroup(context) {
     var minHero = 0.42f
+    // Reserve space for the learning content even when the essential controls are short.
+    var maxHero = 1f
     init {
         addView(hero); addView(essential); rest?.let { addView(it) }
     }
@@ -299,7 +301,9 @@ internal class HeroPage(context: Context, private val hero: ArtStage, private va
         val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         for (i in 1 until childCount) getChildAt(i).measure(exact, free)
         val room = viewport - essential.measuredHeight - hero.topInset
-        hero.maxHeight = if (viewport == 0) Int.MAX_VALUE else maxOf(room, (viewport * minHero).roundToInt())
+        hero.maxHeight = if (viewport == 0) Int.MAX_VALUE else room.coerceIn(
+            (viewport * minHero).roundToInt(), (viewport * maxHero).roundToInt()
+        )
         hero.measure(exact, free)
         var h = 0
         for (i in 0 until childCount) h += getChildAt(i).measuredHeight
