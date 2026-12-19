@@ -37,6 +37,9 @@ import kotlinx.coroutines.launch
 
 /**
  * Otona Level 100.
+ * v0.24.1: the rest of the park — notices, the cheer screen, the calendar
+ * leaf, memory cards, road signs and tab icons drawn in the same hand.
+ *
  * v0.24.0: the park (ART_DIRECTION v3.0). Home and the daily set are a tonic
  * poster, review a fortune teller's booth, genres a midnight wheel, and the
  * result the park gate. Drawing lives in Retro*.kt; this file only arranges
@@ -305,7 +308,7 @@ class MainActivity : ComponentActivity() {
 
     private fun tabIcon(index: Int, color: Int): Drawable {
         val icon = TabIconDrawable(index, color)
-        val size = dp(22)
+        val size = dp(26)
         icon.setBounds(0, 0, size, size)
         return icon
     }
@@ -464,7 +467,15 @@ class MainActivity : ComponentActivity() {
         // Seasonal note (v0.15.0): only while a calendar event is active.
         Seasonal.activeOn(LocalDate.ofEpochDay(today))?.let { (ev, window) ->
             rest.addView(label("今日は何の日", sizeHead, look.text), matchWrap(20))
-            rest.addView(label("${ev.name} 〜${window.second.monthValue}/${window.second.dayOfMonth}", sizeBody, look.accent))
+            val now = LocalDate.ofEpochDay(today)
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(DayLeaf(this, now.monthValue, now.dayOfMonth, type.words(World.TONIC), type.numbers(World.TONIC)),
+                LinearLayout.LayoutParams(dp(72), dp(81)))
+            val dates = column(side = 0)
+            dates.addView(label(ev.name, 20f, look.accent))
+            dates.addView(label("${window.second.monthValue}月${window.second.dayOfMonth}日まで", sizeBody, look.sub))
+            row.addView(dates, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) })
+            rest.addView(row, matchWrap(6))
             rest.addView(label(ev.note, sizeBody, look.text, bodyLeading = true))
         }
 
@@ -532,15 +543,20 @@ class MainActivity : ComponentActivity() {
      */
     private fun showAiDiagnostics() {
         enter(World.TONIC)
-        val col = column(bottom = 20)
+        val hero = BarkerScene(this, owlForm(currentLevel()), dark)
+        val col = column(top = 14, bottom = 12)
         col.addView(label("応援の一言", sizeHead, look.text))
         col.addView(label(
-            "対応しているスマホでは、結果のあとに短い応援が付きます。問題を外に送ることはありません。準備が必要なときは、応援用のデータをこのスマホに受け取ります。",
+            "対応しているスマホでは、結果のあとに短い応援が付きます。問題を外に送ることはありません。",
             sizeSmall, look.sub, bodyLeading = true))
         val statusLabel = label("状態：確認中…", sizeBody, look.text)
-        col.addView(statusLabel, matchWrap(16))
-        val resultLabel = label("", sizeBody, look.text)
-        col.addView(resultLabel, matchWrap(10))
+        col.addView(statusLabel, matchWrap(8))
+        val resultLabel = label("", sizeBody, look.accent)
+        resultLabel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        col.addView(resultLabel)
+        val prepareNote = label("準備では、応援用のデータをこのスマホに受け取ります。", sizeSmall, look.sub)
+        prepareNote.visibility = View.GONE
+        col.addView(prepareNote)
 
         fun statusText(status: AiStatus): String = when (status) {
             AiStatus.AVAILABLE -> "状態：使えます"
@@ -561,8 +577,9 @@ class MainActivity : ComponentActivity() {
                 resultLabel.text = if (ok) "これからは、結果のあとに応援の一言が出ます。" else "準備できませんでした。"
             }
         }
-        col.addView(prepareBtn, matchWrap(18))
-        col.addView(secondaryButton("試しに一言出してみる") {
+        prepareBtn.visibility = View.GONE
+        col.addView(prepareBtn, matchWrap(8))
+        val tryBtn = secondaryButton("試しに一言出してみる") {
             val my = ++gen
             resultLabel.text = "作っています…"
             aiScope.launch {
@@ -571,7 +588,8 @@ class MainActivity : ComponentActivity() {
                 resultLabel.text = text?.let { "出ました：「$it」" } ?: "出せませんでした。"
                 if (text != null) statusLabel.text = "状態：使えます"
             }
-        }, matchWrap(10))
+        }
+        col.addView(tryBtn, matchWrap(10))
         col.addView(quietButton("戻る") { showScreen(0) }, matchWrap(10))
 
         val my = ++gen
@@ -580,8 +598,11 @@ class MainActivity : ComponentActivity() {
             if (my != gen) return@launch
             statusLabel.text = statusText(status)
             prepareBtn.visibility = if (status == AiStatus.NEEDS_DOWNLOAD) View.VISIBLE else View.GONE
+            prepareNote.visibility = prepareBtn.visibility
+            tryBtn.visibility = if (status == AiStatus.UNAVAILABLE) View.GONE else View.VISIBLE
         }
-        setContent(ScrollView(this).apply { addView(col) }) { col.setPadding(dp(20), dp(24) + it, dp(20), dp(20)) }
+        // An empty third part keeps the text right under the artwork.
+        setPage(HeroPage(this, hero, col, View(this)).apply { minHero = if (resources.configuration.fontScale > 1.3f) 0.25f else 0.35f }, hero)
     }
 
     // ---------- Buttons ----------
@@ -720,13 +741,35 @@ class MainActivity : ComponentActivity() {
             startSession(mode, category, size)
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("途中のセットがあります")
-            .setMessage("新しいセットを始めると、いまの途中のセットは終わります。ここまでの正解と、覚えた記録は残ります。")
-            .setPositiveButton("つづきから") { _, _ -> resumeSavedSession() }
-            .setNeutralButton("新しいセットを始める") { _, _ -> startSession(mode, category, size) }
-            .setNegativeButton("キャンセル", null)
-            .show()
+        notice("途中のセットがあります",
+            "新しいセットを始めると、いまの途中のセットは終わります。ここまでの正解と、覚えた記録は残ります。") { close ->
+            addView(primaryButton("つづきから") { close(); resumeSavedSession() }, matchWrap(14))
+            addView(secondaryButton("新しいセットを始める") { close(); startSession(mode, category, size) }, matchWrap(10))
+            addView(quietButton("キャンセル") { close() }, matchWrap(4))
+        }
+    }
+
+    /** A board in the colours of the current place, with the owl looking over the top. */
+    private fun notice(title: String, message: String, buttons: LinearLayout.(close: () -> Unit) -> Unit) {
+        val place = look
+        look = Look.of(place.world, dark, question = true)
+        val line = if (look.world == World.TONIC) look.text else look.accent
+        val board = column(side = 20, top = 16, bottom = 8).apply {
+            background = solid(look.bg, maxOf(look.ctaRadius, 10), line, 3)
+        }
+        board.addView(label(title, 20f, look.text).apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isAccessibilityHeading = true })
+        board.addView(label(message, sizeBody, look.sub))
+        val dialog = AlertDialog.Builder(this).create()
+        board.buttons { dialog.dismiss() }
+        val sheet = column(side = 0)
+        sheet.addView(PeekingOwl(this, look.world, owlForm(currentLevel())), matchWrap())
+        sheet.addView(board, matchWrap())
+        look = place
+        dialog.setView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(sheet) })
+        dialog.window?.setTitle(title)
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(400)), ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun reviewQueue(today: Long, states: Map<String, ReviewLogic.State>) =
@@ -885,9 +928,14 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(16), dp(24), dp(16), dp(24))
             background = choiceFace(look.option)
         }
-        // The eye stays shut away once the answer is face up.
-        val eye = if (look.world == World.FORTUNE && q.figure.isEmpty()) EyeMark(this, look) else null
-        if (eye != null) cardBox.addView(eye, LinearLayout.LayoutParams(dp(64), dp(38)).apply { bottomMargin = dp(10) })
+        // The mark is only on the front; it goes once the answer is face up.
+        val mark = when {
+            q.figure.isNotEmpty() -> null
+            look.world == World.FORTUNE -> EyeMark(this, look)
+            else -> CardMark(this, look, type.numbers(look.world))
+        }
+        if (mark != null) cardBox.addView(mark, LinearLayout.LayoutParams(
+            if (mark is EyeMark) dp(64) else dp(96), if (mark is EyeMark) dp(38) else dp(74)).apply { bottomMargin = dp(10) })
         if (q.figure.isNotEmpty()) {
             cardBox.addView(SignView(this, q.figure), LinearLayout.LayoutParams(dp(104), dp(104)).apply { bottomMargin = dp(10) })
         }
@@ -908,7 +956,7 @@ class MainActivity : ComponentActivity() {
         lateinit var flip: Button
         val showBack = {
             frontText.visibility = View.GONE
-            eye?.visibility = View.GONE
+            mark?.visibility = View.GONE
             backText.visibility = View.VISIBLE
             judgeRow.visibility = View.VISIBLE
         }

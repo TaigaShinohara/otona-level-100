@@ -1,23 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Window and dialog colours; the canonical values live in RetroLook.kt (TONIC). -->
-<resources xmlns:tools="http://schemas.android.com/tools">
+<!-- Window colours; the canonical values live in RetroLook.kt (TONIC). -->
+<resources>
     <style name="Park" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/park_ground</item>
         <item name="android:colorAccent">@color/park_accent</item>
-        <item name="android:alertDialogTheme">@style/Park.Dialog</item>
-    </style>
-    <style name="Park.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorBackgroundFloating">@color/park_paper</item>
-        <item name="android:colorAccent">@color/park_accent</item>
-        <item name="android:textColorPrimary">@color/park_ink</item>
-        <item name="android:dialogCornerRadius" tools:targetApi="28">20dp</item>
-        <item name="android:windowTitleStyle">@style/Park.DialogTitle</item>
-    </style>
-    <style name="Park.DialogTitle" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
-        <item name="android:textColor">@color/park_ink</item>
+        <item name="android:scrollbarThumbVertical">@drawable/scroll_thumb</item>
+        <item name="android:scrollbarSize">4dp</item>
     </style>
     <color name="park_ground">#0D272B</color>
-    <color name="park_paper">#173C42</color>
     <color name="park_accent">#F2B84B</color>
-    <color name="park_ink">#F3E9C8</color>
 </resources>

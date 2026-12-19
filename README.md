@@ -9,7 +9,7 @@
 
 ## 技術とビルド
 
-- Android（Kotlin、View）、minSdk 26 / compileSdk・targetSdk 36。v0.24.0。
+- Android（Kotlin、View）、minSdk 26 / compileSdk・targetSdk 36。v0.24.1。
 - 見た目の方針は `docs/ART_DIRECTION.md`。同梱の書体6つは SIL OFL 1.1 で、全文は `app/src/main/assets/licenses/` にあります。
 - アプリ本体はアカウント不要でネットワーク通信を行いません。出典・関連資料のリンクは、タップした場合に外部ブラウザで開きます。
 - 進捗は端末内のSharedPreferencesに保存し、クラウドバックアップと端末間の移行から除外します。正解時の振動に通常権限 `VIBRATE` を使います。
