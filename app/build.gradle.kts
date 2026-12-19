@@ -36,8 +36,8 @@ android {
         applicationId = "com.taigashinohara.otonalevel100"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.21.2"
+        versionCode = 29
+        versionName = "0.23.0"
     }
 
     signingConfigs {
@@ -64,10 +64,14 @@ android {
             if (hasPersistentSigning) signingConfig = signingConfigs.getByName("persistent")
         }
         release {
-            // R8 verified (v0.21.3): code is hand-written Views with no
-            // reflection/serialization, so the default rules are enough.
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 は v0.21.3（PR #8）で有効化が検証されたが、v0.22.0 で
+            // 端末AI（ML Kit GenAI Prompt）を組み込んだため OFF に戻す：
+            // 端末AI組み込みガイドの鉄則で、R8 が ML Kit GenAI のクラスを
+            // 変換すると AICore 連携が壊れ、実機で生成だけが静かに死ぬ
+            // （デバッグでは再現しない）。proguardFiles は minify OFF の
+            // 間は無効だが、将来の再検証用に PR #8 の指定を残す。
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -122,6 +126,9 @@ tasks.register("writeTestClasspath") {
 
 dependencies {
     implementation("androidx.activity:activity:1.10.1")
+    // 端末AI（Gemini Nano / AICore）。結果画面の「端末AIのひとこと」生成に
+    // 使う。使えない端末では従来のルールベースの褒め言葉へ倒れる。
+    implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.35.0")

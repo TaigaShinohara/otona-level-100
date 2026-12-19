@@ -4,6 +4,7 @@ import android.content.DialogInterface
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.os.Looper
 import android.os.SystemClock
@@ -135,6 +136,28 @@ class UiVerificationTest {
     }
 
     @Test
+    fun aiDiagnosticsScreenOpensFromHomeChip() {
+        val first = launch()
+        assertFalse("cheer-on first launch must not offer the AI screen (texts=${texts(first)})",
+            texts(first).any { it.contains("端末AI") || it.contains("応援の一言について") })
+        ProgressStore(first).sessionsDone = 1
+        first.finish()
+        val activity = launch()
+        val chip = allViews(activity.window.decorView).filterIsInstance<TextView>()
+            .firstOrNull { it.text.toString() == "応援の一言について" }
+        assertTrue("AI chip not found after one session (texts=${texts(activity)})", chip != null)
+        chip!!.performClick()
+        settle(activity)
+        // Robolectric には AICore が無い。落ちずに、平易な状態表示になること。
+        // 例外のクラス名は画面に出さない。
+        assertNoCollapse(activity, "応援の一言", "状態：")
+        assertTrue("verify button missing (texts=${texts(activity)})",
+            texts(activity).any { it == "試しに一言出してみる" })
+        assertFalse(texts(activity).any { it.contains("Exception") || it.contains("MlKit") || it.contains("考え中") })
+        capture(activity, "ai-diagnostics")
+    }
+
+    @Test
     fun homeStartAndResumeFitWithoutScrollingDuringSeason() {
         SystemClock.setCurrentTimeMillis(
             java.time.Instant.parse("2026-11-29T08:00:00Z").toEpochMilli())
@@ -156,6 +179,7 @@ class UiVerificationTest {
             val activity = launch()
             assertEquals(2f, activity.resources.configuration.fontScale, 0.01f)
             assertButtonFullyVisible(activity, "今日の5問をはじめる")
+            assertTabLabelsFit(activity)
             click(activity, "今日の5問をはじめる")
             click(activity, "ホーム")
             assertButtonFullyVisible(activity, "つづきから（1問目）")
@@ -170,6 +194,15 @@ class UiVerificationTest {
         val bounds = Rect()
         assertTrue("$text is outside the viewport", button.getGlobalVisibleRect(bounds))
         assertEquals("$text is clipped", button.height, bounds.height())
+    }
+
+    /** Tab words stay one line and are not cut off ("カテゴリ" must not become "カテゴ"). */
+    private fun assertTabLabelsFit(activity: MainActivity) {
+        for (name in tabLabels) {
+            val tab = requireNotNull(findButton(activity, name)) { "tab missing: $name" }
+            assertEquals("$name wrapped", 1, tab.lineCount)
+            assertEquals("$name ellipsized", 0, tab.layout.getEllipsisCount(0))
+        }
     }
 
     @Test
@@ -189,7 +222,11 @@ class UiVerificationTest {
 
         chooseCategory()
         assertEquals(daily, store.loadSession())
-        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        val message = dialog.findViewById<TextView>(android.R.id.message)?.text?.toString().orEmpty()
+        assertFalse(message.contains("XP"))
+        assertTrue(message.contains("残ります"))
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
         assertEquals(daily, store.loadSession())
 
         chooseCategory()
@@ -283,7 +320,10 @@ class UiVerificationTest {
         Questions.pool.filter { it.figure.isNotEmpty() }.forEach {
             assertFalse(SignView(activity, it.figure).contentDescription.isNullOrBlank())
         }
-        click(activity, "この問題をスキップ")
+        val skip = requireNotNull(findButton(activity, "とばす\n間違えたことにはなりません"))
+        assertTrue("skip still looks like a choice button", skip.background == null)
+        skip.performClick()
+        settle(activity)
         assertEquals(0, store.totalAnswered)
         assertEquals(0, store.xp)
         assertEquals(null, store.stateFor("sign1"))
@@ -320,6 +360,7 @@ class UiVerificationTest {
         store.saveState("keigo1", ReviewLogic.State(3, today - 2, 3))
         store.saveState("keigo2", ReviewLogic.State(3, today - 1, 3))
         click(activity, "復習")
+        assertTrue(texts(activity).any { it.contains("今日は1問だけ戻っています") })
         click(activity, "今日の復習をはじめる（1問）")
         assertEquals("keigo1", store.loadSession()?.items?.single()?.qid)
         val question = requireNotNull(Questions.byId("keigo1"))
@@ -327,13 +368,27 @@ class UiVerificationTest {
         assertEquals(today, store.lastSpotCheckDay)
         click(activity, "結果を見る")
         click(activity, "復習")
-        assertFalse(texts(activity).any { it.contains("抜き打ちが1問") })
+        assertFalse(texts(activity).any { it.contains("今日は1問だけ戻っています") })
         assertEquals(today - 1, store.stateFor("keigo2")?.dueDay)
     }
 
     private fun contrastBetween(a: Int, b: Int): Double {
         val luma = listOf(Color.luminance(a).toDouble(), Color.luminance(b).toDouble()).sorted()
         return (luma[1] + 0.05) / (luma[0] + 0.05)
+    }
+
+    @Test
+    fun earlyWeekCheerDoesNotSayTheLevelDrops() {
+        val first = launch()
+        val store = ProgressStore(first)
+        store.sessionsDone = 3
+        store.lastDailyDay = ProgressStore.today()
+        first.finish()
+        val home = launch()
+        assertFalse(texts(home).any { it.contains("段が") })
+        assertTrue(texts(home).any {
+            it.contains("よく来たね") || it.contains("はじめの1週間") || it.contains("レベルは下がりません")
+        })
     }
 
     @Test
@@ -394,7 +449,9 @@ class UiVerificationTest {
                 else -> {
                     val choice = views.firstOrNull {
                         val t = it.text.toString()
-                        t !in tabLabels && t !in setOf("次へ", "結果を見る", "カードをめくる", "思い出せた", "まだだった")
+                        t !in tabLabels && t !in setOf(
+                            "次へ", "結果を見る", "カードをめくる", "思い出せた", "まだだった",
+                            "とばす\n間違えたことにはなりません", "ホームへ")
                     } ?: throw AssertionError("no clickable choice on question screen: ${texts(a)}")
                     choice.performClick(); settle(a)
                 }
@@ -402,7 +459,125 @@ class UiVerificationTest {
         }
         assertTrue("result screen not reached: ${texts(a)}", texts(a).any { it.contains("問中") && it.contains("正解") })
         assertNoCollapse(a, "今日の分は完了")
+        assertFalse("placeholder must not cover the celebration: ${texts(a)}",
+            texts(a).any { it.contains("考え中") || it.contains("端末AI") })
+        assertButtonFullyVisible(a, "ホームへ")
         capture(a, "result")
+    }
+
+    /**
+     * Beginner-review evidence (font scale 1.3, the size a non-technical
+     * user actually picks). Records whether the first-run start button is
+     * fully on screen, then captures the screens a first session walks.
+     */
+    @Test
+    fun beginner_font13_firstRunWalk() {
+        val previous = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(1.3f)
+            val home = launch()
+            assertEquals(1.3f, home.resources.configuration.fontScale, 0.01f)
+            assertButtonFullyVisible(home, "今日の5問をはじめる")
+            assertButtonFullyVisible(home, "かるく3問で はじめる")
+            assertTrue(texts(home).any { it.contains("レベルは下がりません") })
+            assertFalse(texts(home).any { it.contains("段が1つ下がる") || it.contains("レベルアップ") })
+            assertTabLabelsFit(home)
+            capture(home, "beginner-home-font13")
+            click(home, "復習")
+            assertTrue(texts(home).any { it.contains("今日の5問から始められます") })
+            capture(home, "beginner-review-font13")
+            checkGolden(home, "review-font13")
+            click(home, "ホーム")
+            click(home, "復習")
+            assertTrue("help disappeared on the second visit", texts(home).any { it.contains("3回続けて正解すると卒業") })
+            click(home, "カテゴリ")
+            assertTrue(texts(home).any { it.contains("覚えた問題の割合") })
+            capture(home, "beginner-categories-font13")
+            click(home, "ホーム")
+            click(home, "今日の5問をはじめる")
+            assertNotNull(findButton(home, "とばす\n間違えたことにはなりません"))
+            assertTabLabelsFit(home)
+            capture(home, "beginner-question-font13")
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
+        }
+    }
+
+    @Test
+    fun fixedQuestionAtFont13_skipIsNotAChoice() {
+        val previous = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(1.3f)
+            val activity = launchWithQuestion("keigo1")
+            val skip = requireNotNull(findButton(activity, "とばす\n間違えたことにはなりません"))
+            assertTrue(skip.background == null)
+            assertTabLabelsFit(activity)
+            capture(activity, "question-keigo1-font13")
+            checkGolden(activity, "question-keigo1-font13")
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
+        }
+    }
+
+    /**
+     * Compares a rendered screen to a committed PNG. Home is not included:
+     * the seasonal card changes the layout by date. Set UPDATE_GOLDENS=1 to
+     * rewrite the files under src/test/resources/goldens.
+     */
+    private fun checkGolden(activity: MainActivity, name: String) {
+        val decor = activity.window.decorView
+        val actual = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        decor.draw(Canvas(actual))
+        val file = File("src/test/resources/goldens/$name.png")
+        if (System.getenv("UPDATE_GOLDENS") == "1") {
+            file.parentFile?.mkdirs()
+            FileOutputStream(file).use { actual.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return
+        }
+        val expected = BitmapFactory.decodeStream(
+            javaClass.classLoader!!.getResourceAsStream("goldens/$name.png"))
+        assertNotNull("golden missing: $name", expected)
+        assertEquals(expected.width, actual.width)
+        assertEquals(expected.height, actual.height)
+        var diff = 0
+        var seen = 0
+        val step = 3
+        var y = 0
+        while (y < actual.height) {
+            var x = 0
+            while (x < actual.width) {
+                seen++
+                if (actual.getPixel(x, y) != expected.getPixel(x, y)) diff++
+                x += step
+            }
+            y += step
+        }
+        assertTrue("$name changed on $diff of $seen samples", diff * 100 < seen)
+    }
+
+    @Test
+    fun beginner_cardAndWrongAnswer() {
+        val card = launchWithQuestion("keigo3")
+        capture(card, "beginner-card")
+        click(card, "カードをめくる")
+        capture(card, "beginner-card-flipped")
+        val quiz = launchWithQuestion("keigo1")
+        val question = requireNotNull(Questions.byId("keigo1"))
+        val wrong = question.choices.first { it != question.choices[question.answerIndex] }
+        click(quiz, wrong)
+        capture(quiz, "beginner-wrong")
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h640dp-night-xxhdpi")
+    fun beginner_night_homeAndReview() {
+        val home = launch()
+        capture(home, "beginner-home-night")
+        click(home, "今日の5問をはじめる")
+        capture(home, "beginner-question-night")
+        click(home, "ホーム")
+        click(home, "復習")
+        capture(home, "beginner-review-night")
     }
 
     @Test

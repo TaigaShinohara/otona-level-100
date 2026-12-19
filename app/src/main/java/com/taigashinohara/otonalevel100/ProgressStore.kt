@@ -29,7 +29,10 @@ class ProgressStore(context: Context) {
         get() = prefs.getLong("last_daily_day", -1L)
         set(v) = prefs.edit().putLong("last_daily_day", v).apply()
 
-    /** Whether the review-mechanics intro has been shown in full (UX3-05). */
+    /**
+     * 以前は復習の説明を1回見たあとに隠すため使っていた。
+     * 説明は毎回出すようにしたので、もう読まない。保存済みの値は消さない。
+     */
     var reviewIntroSeen: Boolean
         get() = prefs.getBoolean("review_intro_seen", false)
         set(v) = prefs.edit().putBoolean("review_intro_seen", v).apply()
@@ -58,6 +61,15 @@ class ProgressStore(context: Context) {
     var evolutionPath: Int
         get() = prefs.getInt("evolution_path", 0)
         set(v) = prefs.edit().putInt("evolution_path", v).apply()
+
+    /**
+     * 端末AIの確定状態キャッシュ（v0.22.0）：""=未確定 /
+     * "available" / "needs_download" / "unavailable"。
+     * 確定状態では状態確認APIの呼び出しを省く（組み込みガイドの型）。
+     */
+    var aiStatusCache: String
+        get() = prefs.getString("ai_status_cache", "") ?: ""
+        set(v) = prefs.edit().putString("ai_status_cache", v).apply()
 
     fun stateFor(id: String): ReviewLogic.State? {
         val raw = prefs.getString("q_$id", null) ?: return null
