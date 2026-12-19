@@ -1,6 +1,5 @@
 package com.taigashinohara.otonalevel100
 
-import android.content.DialogInterface
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Bitmap
@@ -71,6 +70,12 @@ class UiVerificationTest {
         )
         decor.layout(0, 0, w, h)
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun pressInNotice(label: String) {
+        val notice = ShadowAlertDialog.getLatestAlertDialog()
+        allViews(notice.window!!.decorView).first { it is TextView && it.text.toString() == label }.performClick()
+        assertFalse("the notice stays open after $label", notice.isShowing)
     }
 
     private fun allViews(root: View): List<View> {
@@ -224,20 +229,20 @@ class UiVerificationTest {
         chooseCategory()
         assertEquals(daily, store.loadSession())
         val dialog = ShadowAlertDialog.getLatestAlertDialog()
-        val message = dialog.findViewById<TextView>(android.R.id.message)?.text?.toString().orEmpty()
+        val message = allViews(dialog.window!!.decorView).filterIsInstance<TextView>().joinToString { it.text }
         assertFalse(message.contains("XP"))
         assertTrue(message.contains("残ります"))
-        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        pressInNotice("キャンセル")
         assertEquals(daily, store.loadSession())
 
         chooseCategory()
-        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        pressInNotice("つづきから")
         settle(activity)
         assertEquals(daily, store.loadSession())
         assertNotNull(findButton(activity, "結果を見る"))
 
         chooseCategory()
-        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_NEUTRAL).performClick()
+        pressInNotice("新しいセットを始める")
         settle(activity)
         assertEquals(3, store.loadSession()?.mode)
         assertEquals(daily.xp, store.xp)
@@ -256,7 +261,7 @@ class UiVerificationTest {
         click(activity, "今日の復習をはじめる（1問）")
         assertNotNull(ShadowAlertDialog.getLatestAlertDialog())
         assertEquals(saved, store.loadSession())
-        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        pressInNotice("キャンセル")
         click(activity, "ホーム")
         click(activity, "つづきから（1問目）")
         pressBack(activity)

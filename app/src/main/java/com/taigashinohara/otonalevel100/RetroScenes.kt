@@ -420,3 +420,85 @@ internal class QuestionGround(context: Context, private val world: World) : View
         canvas.restore()
     }
 }
+
+/** G — the salesman with a megaphone, for the cheer after a set. */
+internal class BarkerScene(context: Context, private val form: OwlForm, private val dark: Boolean) : ArtStage(context, 414f) {
+    override fun Pen.paint(x: Float, y: Float, w: Float, bottom: Float) {
+        val line = hex("#143F45"); val tomato = hex("#C23B22"); val cream = hex("#FFF9E3")
+        rect(x, y, w, bottom - y, if (dark) hex("#1D5156") else hex("#8DB9A0"))
+        rays(300f, 250f, 480f + w, 16, if (dark) hex("#28646A") else hex("#A9CBAE"))
+        halftone(130f, 420f, 210f, line, 0.28f)
+        at(-14f, -12f) {
+            owlJacket(form)
+            at(42f, 162f, 1.1f) { owlHead(form, Costume.SALESMAN) }
+            owlTie(form)
+        }
+        path("M196 440q14-52 52-66", null, line, 44f)
+        path("M196 440q14-52 52-66", null, tomato, 34f)
+        at(274f, 318f, rotate = -24f) {
+            path("M-58-15L52-62V62L-58 15z", tomato, line, 5f)
+            path("M-22-30.500L0-40V40L-22 30.500z", cream, line, 4f)
+            path("M52-62q18 24 18 62t-18 62q-18-24-18-62t18-62z", hex("#DDA02F"), line, 5f)
+            path("M-58-18v36", null, line, 9f)
+            path("M80-50l14-11M84 0h16M80 50l14 11", null, if (dark) cream else line, 7f)
+        }
+        at(-42f, 6f) {
+            path("M262 334q20-12 36 2 14 2 10 14 8 8-2 16 2 12-12 12-26 6-38-10-10-20 6-34z", cream, line, 5f)
+            path("M284 350h22M284 366h20", null, line, 4f)
+        }
+        rect(x, 407f, w, bottom - 407f, if (dark) hex("#08191C") else line)
+    }
+}
+
+/** A leaf from a tear-off calendar: today, when the day means something. */
+internal class DayLeaf(
+    context: Context, private val month: Int, private val day: Int,
+    private val words: android.graphics.Typeface, private val numbers: android.graphics.Typeface,
+) : ArtStage(context, 440f, grain = 0f) {
+    override fun Pen.paint(x: Float, y: Float, w: Float, bottom: Float) {
+        val line = hex("#143F45"); val tomato = hex("#C23B22"); val paper = hex("#FFF9E3")
+        rect(30f, 44f, 330f, 380f, paper, 22f, line, 16f)
+        path("M30 160V66q0-22 22-22h286q22 0 22 22v94z", tomato, line, 16f)
+        for (px in floatArrayOf(116f, 274f)) path("M$px 16v52", null, line, 22f)
+        text("${month}月", 195f, 138f, 72f, words, paper)
+        text("$day", 195f, 366f, 210f, numbers, line)
+    }
+}
+
+/** What is printed on a memory card before it is turned, one mark per world. */
+internal class CardMark(
+    context: Context, private val look: Look, private val numbers: android.graphics.Typeface,
+) : ArtStage(context, 300f, grain = 0f) {
+    override fun Pen.paint(x: Float, y: Float, w: Float, bottom: Float) {
+        val lamp = hex("#FFE9A0"); val night = hex("#0C2326"); val tomato = hex("#C23B22"); val line = hex("#143F45")
+        if (look.world == World.WHEEL) {
+            path("M195 8v40", null, night, 14f)
+            rect(95f, 130f, 200f, 158f, night, 34f)
+            path("M72 138L195 42l123 96z", hex("#DA5A3E"), night, 12f)
+            text("?", 195f, 264f, 140f, numbers, lamp)
+        } else at(137f, 4f, 1.14f) {
+            bottle(0.62f, tomato, line, 7f) {
+                rect(10f, 122f, 80f, 74f, hex("#EBDDB3"), stroke = line, sw = 6f)
+                text("?", 50f, 182f, 68f, numbers, tomato)
+            }
+        }
+    }
+}
+
+/** The owl looking over the top edge of a notice. */
+internal class PeekingOwl(context: Context, private val world: World, private val form: OwlForm) : ArtStage(context, 104f, grain = 0f) {
+    override fun Pen.paint(x: Float, y: Float, w: Float, bottom: Float) {
+        c.save(); c.clipRect(x, y, x + w, bottom)
+        val seer = world == World.FORTUNE
+        at(if (seer) 143f else 135f, if (seer) 45f else 32f, if (seer) 0.52f else 0.6f) {
+            if (world == World.WHEEL) {
+                val night = hex("#08181A"); val rim = hex("#2C4F4F"); val lamp = hex("#FFE9A0")
+                path("M30 62Q18 26 14 4q34 8 54 22 32-9 64 0Q152 12 186 4q-4 22-16 58 16 26 16 56 0 70-86 70T14 118q0-30 16-56z", night, rim, 5f)
+                path("M58 22 70-44h72l2 66z", night, rim, 5f)
+                path("M36 22q66-20 132 0 4 12-8 12-58-16-116 0-12 0-8-12z", night, rim, 5f)
+                for (ex in floatArrayOf(66f, 134f)) { circle(ex, 78f, 26f, lamp); circle(ex, 84f, 11f, night) }
+            } else owlHead(form, if (seer) Costume.SEER else Costume.SALESMAN, look = 8f, grin = 0f, calm = 1f)
+        }
+        c.restore()
+    }
+}

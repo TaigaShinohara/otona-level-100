@@ -59,6 +59,24 @@ class ParkLookTest {
         FileOutputStream(File(dir, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test fun smallParts() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val type = Lettering(ctx)
+        val row = LinearLayout(ctx).apply { setBackgroundColor(Color.parseColor("#FFF9E3")) }
+        listOf("sign_stop", "sign_arrow", "sign_warning", "sign_noparking", "sign_speed", "sign_oneway")
+            .forEach { row.addView(SignView(ctx, it), LinearLayout.LayoutParams(220, 220).apply { setMargins(10, 10, 10, 10) }) }
+        row.addView(DayLeaf(ctx, 12, 28, type.words(World.TONIC), type.numbers(World.TONIC)), LinearLayout.LayoutParams(220, 248))
+        for (i in 0..2) row.addView(android.widget.ImageView(ctx).apply {
+            setImageDrawable(TabIconDrawable(i, Park.CREAM)); setBackgroundColor(Park.TEAL)
+        }, LinearLayout.LayoutParams(220, 220))
+        row.addView(android.widget.ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_owl_monochrome); setBackgroundColor(Park.TEAL)
+        }, LinearLayout.LayoutParams(260, 260))
+        row.measure(View.MeasureSpec.makeMeasureSpec(2700, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(260, View.MeasureSpec.EXACTLY))
+        row.layout(0, 0, 2700, 260)
+        save(row, "park-parts")
+    }
+
     @Test fun owlForms() {
         val ctx = RuntimeEnvironment.getApplication()
         val type = Lettering(ctx)
@@ -137,7 +155,22 @@ class ParkLookTest {
 
     private fun quiz(n: Int) = Questions.all.filter { it.type != QType.CARD && it.figure.isEmpty() }.take(n).map { it.id }
 
+    /** The notice over an unfinished set, in the colours of the place it was asked from. */
+    private fun notice(name: String, tab: String, vararg taps: String) =
+        screen(name, { progress(it); session(it, 0, "1.", quiz(2)) }) { a ->
+            tap(a, tab); taps.forEach { tap(a, it) }
+            val v = requireNotNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()).window!!.decorView
+            v.measure(View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1688, View.MeasureSpec.AT_MOST))
+            v.layout(0, 0, 700, v.measuredHeight)
+            save(v, "$name-board")
+        }
+
     private fun walk(suffix: String) {
+        notice("park-notice0$suffix", "ホーム", "今日の5問を新しくはじめる")
+        notice("park-notice1$suffix", "復習", "苦手だけ4問")
+        notice("park-notice2$suffix", "カテゴリ", "ことわざ。", "ことわざ に挑戦")
+        screen("park-cheer$suffix", ::progress) { tap(it, "応援の一言について") }
         screen("park-home$suffix", ::progress)
         screen("park-review$suffix", ::progress) { tap(it, "復習") }
         screen("park-wheel$suffix", ::progress) { tap(it, "カテゴリ"); tap(it, "ことわざ。") }
