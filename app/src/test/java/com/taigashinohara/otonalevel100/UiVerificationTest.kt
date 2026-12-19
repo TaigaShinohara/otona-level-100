@@ -167,6 +167,41 @@ class UiVerificationTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h914dp-xxhdpi")
+    fun tallScreenKeepsActionsCloseToTheArtwork() {
+        val a = launch()
+        val root = a.window.decorView
+        val action = requireNotNull(findButton(a, "今日の5問をはじめる"))
+        val bounds = Rect()
+        assertTrue(action.getGlobalVisibleRect(bounds))
+        assertTrue("start too low", bounds.centerY() < root.height * 0.57f)
+        click(a, "復習")
+        assertTrue(texts(a).contains("なし"))
+        assertFalse(texts(a).contains("0問"))
+        assertButtonFullyVisible(a, "今日の5問をはじめる")
+        click(a, "今日の5問をはじめる")
+        repeat(5) { click(a, "とばす\n間違えたことにはなりません") }
+        val gate = allViews(root).filterIsInstance<GateScene>().single()
+        assertTrue(gate.height < root.height * 0.4f)
+        val owl = allViews(root).filterIsInstance<OwlPortrait>().first()
+        assertTrue("growth should be visible", owl.getGlobalVisibleRect(bounds))
+        assertEquals(owl.height, bounds.height())
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-xxhdpi")
+    fun shortQuestionUsesFreeSpaceAboveAndBelowChoices() {
+        val a = launchWithQuestion("keigo1")
+        val q = requireNotNull(Questions.byId("keigo1"))
+        val prompt = allViews(a.window.decorView).filterIsInstance<TextView>().first { it.text == q.prompt }
+        val col = prompt.parent as ViewGroup
+        val last = requireNotNull(findButton(a, q.choices.last()))
+        assertTrue(prompt.top > col.paddingTop)
+        assertTrue(kotlin.math.abs(prompt.top - (col.height - last.bottom)) < 12 * a.resources.displayMetrics.density)
+        q.choices.forEach { assertButtonFullyVisible(a, it) }
+    }
+
+    @Test
     fun homeStartAndResumeFitWithoutScrollingDuringSeason() {
         SystemClock.setCurrentTimeMillis(
             java.time.Instant.parse("2026-11-29T08:00:00Z").toEpochMilli())
@@ -591,6 +626,7 @@ class UiVerificationTest {
             assertTrue(skip.background == null)
             assertTabLabelsFit(activity)
             capture(activity, "question-keigo1-font13")
+            requireNotNull(Questions.byId("keigo1")).choices.forEach { assertButtonFullyVisible(activity, it) }
             checkGolden(activity, "question-keigo1-font13")
         } finally {
             RuntimeEnvironment.setFontScale(previous)
