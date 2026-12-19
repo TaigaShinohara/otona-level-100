@@ -128,12 +128,6 @@ class PraiseTest {
         assertTrue(Praise.resultLine(1, 5).isNotBlank())
         assertTrue(Praise.resultLine(0, 5).contains("伸びしろ"))
     }
-
-    @Test fun confettiScalesWithScore() {
-        assertEquals(10, Praise.confettiPieces(0))
-        assertEquals(49, Praise.confettiPieces(5))
-        assertEquals(35, Praise.confettiPieces(3))
-    }
 }
 
 class OwlGrowthTest {
@@ -211,24 +205,6 @@ class SeasonalTest {
             ev.questionIds.forEach { id -> assertTrue("id=$id", Questions.byId(id) != null) }
         }
         assertEquals(Questions.pool.size, Questions.pool.map { it.id }.distinct().size)
-    }
-}
-
-class BookshelfTest {
-    @Test fun booksFillWithGraduationRatio() {
-        assertEquals(0, Bookshelf.booksFor(0, 20))
-        assertEquals(5, Bookshelf.booksFor(10, 20))
-        assertEquals(9, Bookshelf.booksFor(19, 20))
-        assertEquals(10, Bookshelf.booksFor(20, 20))
-        assertEquals(5, Bookshelf.booksFor(12, 24))
-        assertEquals(0, Bookshelf.booksFor(0, 0))
-    }
-
-    @Test fun completeOnlyAtFullGraduation() {
-        assertTrue(Bookshelf.isComplete(20, 20))
-        assertTrue(Bookshelf.isComplete(24, 24))
-        assertFalse(Bookshelf.isComplete(19, 20))
-        assertFalse(Bookshelf.isComplete(0, 0))
     }
 }
 
@@ -533,28 +509,7 @@ class QuestionsTest {
     }
 }
 
-class SessionGrowthTest {
-    @Test fun growthReportsGraduationAndBookDeltas() {
-        val g = SessionGrowth.growth(
-            beforeGrads = listOf(0, 10, 20),
-            afterGrads = listOf(2, 10, 20),
-            totals = listOf(20, 20, 20)
-        )
-        assertEquals(2, g[0].gradDelta)
-        assertEquals(1, g[0].bookDelta) // 0 books -> 1 book (2/20)
-        assertEquals(0, g[1].gradDelta)
-        assertEquals(0, g[1].bookDelta)
-        assertEquals(0, g[2].gradDelta)
-        assertEquals(0, g[2].bookDelta)
-    }
-
-    @Test fun growthHandlesMissingAndZeroTotals() {
-        val g = SessionGrowth.growth(listOf(1), listOf(3), listOf(0, 20))
-        assertEquals(2, g[0].gradDelta)
-        assertEquals(0, g[0].bookDelta) // total 0 -> no books either side
-        assertEquals(0, g[1].gradDelta) // missing entries read as 0
-    }
-
+class SessionRestoreTest {
     // --- SessionRestore: ID欠落ありの復元で results / index / 正解数が整合する ---
 
     @Test fun compactDropsResultsAndIndexTogether() {

@@ -68,8 +68,7 @@ cd app
   com.taigashinohara.otonalevel100.LevelSystemTest \
   com.taigashinohara.otonalevel100.SessionDesignTest \
   com.taigashinohara.otonalevel100.PraiseTest \
-  com.taigashinohara.otonalevel100.BookshelfTest \
-  com.taigashinohara.otonalevel100.SessionGrowthTest \
+  com.taigashinohara.otonalevel100.SessionRestoreTest \
   com.taigashinohara.otonalevel100.OwlGrowthTest \
   com.taigashinohara.otonalevel100.SeasonalTest \
   com.taigashinohara.otonalevel100.ReviewLogicTest \
@@ -78,4 +77,4 @@ cd app
   com.taigashinohara.otonalevel100.UiVerificationTest \
   com.taigashinohara.otonalevel100.OnDeviceAiTest \
   com.taigashinohara.otonalevel100.SoundPolicyTest \
-  com.taigashinohara.otonalevel100.OwlPreviewScratchTest
+  com.taigashinohara.otonalevel100.ParkLookTest

@@ -7,19 +7,19 @@ import android.content.Intent
 import android.net.Uri
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -36,7 +36,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Otona Level 100 v0.14.0.
+ * Otona Level 100.
+ * v0.24.0: the park (ART_DIRECTION v3.0). Home and the daily set are a tonic
+ * poster, review a fortune teller's booth, genres a midnight wheel, and the
+ * result the park gate. Drawing lives in Retro*.kt; this file only arranges
+ * it. Learning logic is unchanged.
  * v0.14.0: the home screen grows a bookshelf (concept D, chosen by the user
  * from a 4-concept board): one shelf per category, books in the category
  * colour fill in with the graduation ratio, empty slots stay as faint
@@ -135,126 +139,24 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : ComponentActivity() {
 
-    // ---------- Palette: Midnight + Gold (v0.10.0, ART_DIRECTION v2.1) ----------
-    // Chunky Duolingo-style shapes and bold type, recoloured at the user's
-    // request (2026-11-25): deep midnight navy as the brand primary, muted
-    // gold as the only accent (progress fill, level-up, selection). Semantic
-    // feedback colours stay: green = correct, red tints = "not quite"
-    // (informative, never shaming). Field names keep their v0.4.0 roles:
-    // green/greenDark now hold the midnight pair.
-    private inner class Palette(dark: Boolean) {
-        val bgTop: Int
-        val bgBottom: Int
-        val surface: Int
-        val border: Int
-        val track: Int
-        val textMain: Int
-        val textSub: Int
-        val heading: Int
-        val green = Color.rgb(0x22, 0x35, 0x5E)
-        val greenDark = Color.rgb(0x18, 0x27, 0x47)
-        val greenTextOn = Color.WHITE
-        val blue = Color.rgb(0x5B, 0x84, 0xC4)
-        val tabSelBg: Int
-        val tabSelText: Int
-        val yellow = Color.rgb(0xC9, 0xA8, 0x6A)
-        val yellowText = Color.rgb(0x2F, 0x23, 0x0D)
-        val correctBg: Int
-        val correctBorder: Int
-        val correctText: Int
-        val wrongBgC: Int
-        val wrongBorder: Int
-        val wrongText: Int
-        val chipBg: Int
-        val chipText: Int
-        /** Gold text that stays readable on this theme's surfaces (v0.17.0). */
-        val goldText: Int
-        /** Sub text on the tinted feedback panel (v0.17.0). */
-        val feedbackSub: Int
-        /** Bright per-category fills (unit colours). */
-        val categoryColors: List<Int> = listOf(
-            Color.rgb(0x1C, 0xB0, 0xF6), // 敬語 blue
-            Color.rgb(0xFF, 0x86, 0xD0), // マナー pink
-            Color.rgb(0xA5, 0x60, 0xF5), // 漢字 purple
-            Color.rgb(0xFF, 0x96, 0x00), // 標識 orange
-            Color.rgb(0x12, 0xA5, 0x94), // 社会 teal (was brand green; navy is the brand now)
-            Color.rgb(0x4C, 0x6F, 0xFF), // デジタル indigo (v0.21.0)
-            Color.rgb(0xEF, 0x53, 0x50), // 防災 red
-            Color.rgb(0x7C, 0xB3, 0x42), // 食べ物 leaf green
-            Color.rgb(0x8D, 0x6E, 0x63), // ことわざ brown
-            Color.rgb(0xFF, 0xCA, 0x28), // 健康 amber
-            Color.rgb(0x26, 0xC6, 0xDA), // 地理 cyan
-            Color.rgb(0xFF, 0x70, 0x43), // 暮らし・家事 deep orange
-            Color.rgb(0x5C, 0x6B, 0xC0), // 契約・法律 indigo
-            Color.rgb(0x00, 0x97, 0xA7), // 生活の科学・天気 dark cyan
-            Color.rgb(0x45, 0x5A, 0x64), // 仕事・ビジネス blue grey
-            Color.rgb(0x2E, 0x7D, 0x32), // 数字・単位・データ forest green
-            Color.rgb(0xD8, 0x1B, 0x60), // 経済・ニュース crimson
-            Color.rgb(0xAB, 0x47, 0xBC)) // カタカナ語・和製英語 orchid
-        init {
-            if (dark) {
-                bgTop = Color.rgb(0x0D, 0x15, 0x24)
-                bgBottom = Color.rgb(0x0A, 0x11, 0x1E)
-                surface = Color.rgb(0x16, 0x23, 0x3C)
-                border = Color.rgb(0x2A, 0x3B, 0x5F)
-                track = Color.rgb(0x2A, 0x3B, 0x5F)
-                textMain = Color.rgb(0xF2, 0xF5, 0xFA)
-                textSub = Color.rgb(0x9A, 0xA7, 0xBD)
-                heading = Color.rgb(0xF2, 0xF5, 0xFA)
-                tabSelBg = Color.rgb(0x22, 0x35, 0x5E)
-                tabSelText = Color.rgb(0xC9, 0xA8, 0x6A)
-                correctBg = Color.rgb(0x1D, 0x33, 0x27)
-                correctBorder = Color.rgb(0x58, 0xCC, 0x02)
-                correctText = Color.rgb(0x8C, 0xE9, 0x9A)
-                // v0.17.0: lifted from #3D2428 — the old fill read as a muddy
-                // brown mass on the dark background (user screenshot).
-                wrongBgC = Color.rgb(0x4A, 0x28, 0x30)
-                wrongBorder = Color.rgb(0xFF, 0x4B, 0x4B)
-                wrongText = Color.rgb(0xFF, 0xA8, 0xB8)
-                chipBg = Color.rgb(0x22, 0x35, 0x5E)
-                chipText = Color.rgb(0xC9, 0xA8, 0x6A)
-                goldText = Color.rgb(0xC9, 0xA8, 0x6A)
-                feedbackSub = Color.rgb(0xC7, 0xD0, 0xDC)
-            } else {
-                bgTop = Color.WHITE
-                bgBottom = Color.rgb(0xF7, 0xF7, 0xF7)
-                surface = Color.WHITE
-                border = Color.rgb(0xE5, 0xE5, 0xE5)
-                track = Color.rgb(0xE5, 0xE5, 0xE5)
-                textMain = Color.rgb(0x3C, 0x3C, 0x3C)
-                textSub = Color.rgb(0x77, 0x77, 0x77)
-                heading = Color.rgb(0x3C, 0x3C, 0x3C)
-                tabSelBg = Color.rgb(0xEC, 0xEE, 0xF3)
-                tabSelText = Color.rgb(0x8C, 0x6D, 0x1F)
-                correctBg = Color.rgb(0xD7, 0xFF, 0xB8)
-                correctBorder = Color.rgb(0x58, 0xCC, 0x02)
-                correctText = Color.rgb(0x2D, 0x58, 0x09)
-                wrongBgC = Color.rgb(0xFF, 0xDF, 0xE0)
-                wrongBorder = Color.rgb(0xFF, 0x4B, 0x4B)
-                wrongText = Color.rgb(0xA6, 0x1B, 0x28)
-                chipBg = Color.rgb(0xEC, 0xEE, 0xF3)
-                chipText = Color.rgb(0x8C, 0x6D, 0x1F)
-                goldText = Color.rgb(0x6B, 0x55, 0x18)
-                feedbackSub = Color.rgb(0x57, 0x57, 0x57)
-            }
-        }
+    // ---------- Look: four worlds, one per place (ART_DIRECTION v3.0) ----------
+    private val dark: Boolean by lazy {
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     }
+    private val type by lazy { Lettering(this) }
+    /** The world on screen now. Every shared part below takes its colours from here. */
+    private var look: Look = Look.of(World.TONIC, dark = false)
+    private var watcher: WatcherStrip? = null
+    private var topInset = 0
+    private var onTopInset: (Int) -> Unit = {}
+    private var pickedGenre = 0
 
-    /** Seasonal accent (v0.15.0): the calendar card and the 季節 tag only. */
-    private val seasonAccent = Color.rgb(0xC2, 0x18, 0x5B)
-
-    private val pal: Palette by lazy {
-        Palette((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
-    }
-    private val navy get() = pal.heading
-    private val grey get() = pal.textSub
-
-    // Font tiers (UX IR-8): hero / heading / body / small only.
-    private val sizeHero = 64f
+    // Font tiers (UX IR-8): heading / body / small. Numerals belong to the artwork.
     private val sizeHead = 22f
     private val sizeBody = 16f
-    private val sizeSmall = 13f
+    private val sizeSmall = 14f
 
+    private lateinit var root: FrameLayout
     private lateinit var content: FrameLayout
     private lateinit var tabButtons: List<Button>
     private val store by lazy { ProgressStore(this) }
@@ -292,64 +194,68 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, backToHome)
-        val root = FrameLayout(this)
-        root.addView(buildBackground(), FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root = FrameLayout(this)
 
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content = FrameLayout(this)
         column.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // Bottom tab bar: white card; the selected tab gets a blue tint pill.
+        // The tab bar is the one fixture shared by all four worlds.
         val tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = cardDrawable(dp(24).toFloat())
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(Park.TEAL)
         }
         val names = listOf("ホーム", "復習", "カテゴリ")
         tabButtons = names.mapIndexed { i, name ->
             Button(this).apply {
                 text = name
                 textSize = tabTextSizeSp()
+                typeface = type.words(World.TONIC)
                 maxLines = 1
                 gravity = Gravity.CENTER
                 background = null
+                stateListAnimator = null
                 // アイコンは文字の上。横に置くと、文字を大きくしたとき「カテゴリ」が途中で割れる。
-                setCompoundDrawables(null, tabIcon(i, grey), null, null)
+                setCompoundDrawables(null, tabIcon(i, Park.CREAM), null, null)
                 compoundDrawablePadding = dp(2)
                 setPadding(dp(4), dp(6), dp(4), dp(6))
                 setOnClickListener { onTabClicked(i) }
             }
         }
-        tabButtons.forEach { tabBar.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
-        val tabLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        tabLp.leftMargin = dp(16); tabLp.rightMargin = dp(16); tabLp.bottomMargin = dp(12); tabLp.topMargin = dp(8)
-        column.addView(tabBar, tabLp)
+        tabButtons.forEachIndexed { i, b ->
+            tabBar.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i > 0) leftMargin = dp(8)
+            })
+        }
+        column.addView(tabBar, matchWrap())
         root.addView(column, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
 
-        // Edge-to-edge (targetSdk 35): keep content below the status bar and
-        // above the navigation bar in BOTH colour modes (v0.3.1 fix: dark-mode
-        // titles were sliding under the status bar). The background stays
-        // full-bleed; only the content column takes the insets.
+        // Edge-to-edge: the tab bar runs under the navigation bar, and the
+        // artwork runs under the status bar. Each screen places its own
+        // content below [topInset].
         column.setOnApplyWindowInsetsListener { v, insets ->
+            val l: Int; val t: Int; val r: Int; val b: Int
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val edges = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                v.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+                l = edges.left; t = edges.top; r = edges.right; b = edges.bottom
             } else {
                 @Suppress("DEPRECATION")
-                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                run {
+                    l = insets.systemWindowInsetLeft; t = insets.systemWindowInsetTop
+                    r = insets.systemWindowInsetRight; b = insets.systemWindowInsetBottom
+                }
             }
+            v.setPadding(l, 0, r, 0)
+            tabBar.setPadding(dp(16), dp(8), dp(16), dp(8) + b)
+            topInset = t
+            onTopInset(t)
             insets
         }
         root.requestApplyInsets()
-        if ((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES) {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility =
-                window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        }
 
         val saved = store.loadSession()
         if (saved != null && saved.items.isNotEmpty()) {
@@ -366,58 +272,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Flat foundation: near-white (light) / deep blue-grey (dark night). */
-    private fun buildBackground(): View {
-        val frame = FrameLayout(this)
-        val gradient = View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(pal.bgTop, pal.bgBottom))
-        }
-        frame.addView(gradient, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        return frame
+    private fun matchWrap(top: Int = 0) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
+
+    private fun column(side: Int = 20, top: Int = 0, bottom: Int = 0) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(side), dp(top), dp(side), dp(bottom))
     }
 
-    /** Duolingo-style card: flat surface, 2dp border, generous radius. */
-    private fun cardDrawable(radius: Float): GradientDrawable =
+    private fun solid(color: Int, radius: Int, stroke: Int? = null, strokeDp: Int = 0): GradientDrawable =
         GradientDrawable().apply {
-            cornerRadius = radius
-            setColor(pal.surface)
-            setStroke(dp(2), pal.border)
+            cornerRadius = dp(radius).toFloat(); setColor(color)
+            if (stroke != null) setStroke(dp(strokeDp), stroke)
         }
 
-    /** Filled circle in a flat colour (category unit icon). */
-    private fun circleDrawable(color: Int): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(color)
+    private fun pressable(normal: Drawable, pressed: Drawable) = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), pressed)
+        addState(intArrayOf(), normal)
     }
-
-    /**
-     * Chunky 3D button face: the main colour sits on a darker bottom edge
-     * (5dp), which is the Duolingo signature. Pressed state drops the edge.
-     */
-    private fun chunkyDrawable(radius: Float, top: Int, edge: Int, stroke: Int? = null): LayerDrawable {
-        val bottom = GradientDrawable().apply { cornerRadius = radius; setColor(edge) }
-        val face = GradientDrawable().apply {
-            cornerRadius = radius; setColor(top)
-            if (stroke != null) setStroke(dp(2), stroke)
-        }
-        return LayerDrawable(arrayOf(bottom, face)).apply {
-            setLayerInset(1, 0, 0, 0, dp(5))
-        }
-    }
-
-    private fun chunkyPressed(radius: Float, top: Int): GradientDrawable =
-        GradientDrawable().apply { cornerRadius = radius; setColor(top) }
-
-    /** Flat solid fill (progress bars, pills). */
-    private fun accentDrawable(radius: Float, top: Int, bottom: Int = top): GradientDrawable =
-        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom))
-            .apply { cornerRadius = radius }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun reduceMotion(): Boolean =
-        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    private fun reduceMotion(): Boolean = motionOff()
 
     private fun onTabClicked(index: Int) = showScreen(index)
 
@@ -442,83 +317,77 @@ class MainActivity : ComponentActivity() {
         else -> "結果を見る"
     }
 
+    private fun selectTab(index: Int) {
+        tabButtons.forEachIndexed { i, b ->
+            val selected = i == index
+            val ink = if (selected) Park.TEAL else Park.CREAM
+            b.isSelected = selected
+            b.setTextColor(ink)
+            b.setCompoundDrawables(null, tabIcon(i, ink), null, null)
+            b.background = if (selected) solid(Park.MUSTARD, 28) else null
+        }
+    }
+
     private fun showScreen(index: Int) {
         if (showingResult) store.clearSession()
         showingResult = false
         backToHome.isEnabled = index != 0
-        tabButtons.forEachIndexed { i, b ->
-            val selected = i == index
-            b.isSelected = selected
-            b.setTextColor(if (selected) pal.tabSelText else grey)
-            b.setCompoundDrawables(null, tabIcon(i, if (selected) pal.tabSelText else grey), null, null)
-            b.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            b.background = if (selected) GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat(); setColor(pal.tabSelBg)
-            } else null
+        selectTab(index)
+        when (index) {
+            1 -> showReview()
+            2 -> showCategories()
+            else -> showHome()
         }
-        val screen = when (index) {
-            1 -> buildReview()
-            2 -> buildCategories()
-            else -> buildHome()
-        }
-        content.removeAllViews()
-        content.addView(screen)
     }
 
-    private fun setContent(view: View) {
+    /** Switch worlds: call before building a screen, so its parts pick up the colours. */
+    private fun enter(world: World, question: Boolean = false) {
+        look = Look.of(world, dark, question)
+        watcher = null
+    }
+
+    private fun setContent(view: View, ground: Int = look.bg, inset: (Int) -> Unit) {
         content.removeAllViews()
         content.addView(view)
+        root.setBackgroundColor(ground)
+        onTopInset = inset
+        inset(topInset)
+        val darkIcons = !look.lightStatusIcons
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val flag = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            window.insetsController?.setSystemBarsAppearance(if (darkIcons) flag else 0, flag)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (darkIcons)
+                window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            else window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        }
     }
 
-    // ---------- Level bar: grey track, flat vivid fill, thick and rounded ----------
-    private inner class LevelBar(
-        // Gold is the progress fill on every screen (ART_DIRECTION v2.1;
-        // UX3-04: the question/result bars used to fall back to midnight).
-        fillTop: Int = pal.yellow,
-        fillBottom: Int = pal.yellow,
-        trackColor: Int = pal.track,
-        private val levelLabel: TextView? = null,
-    ) {
-        val root = FrameLayout(this@MainActivity).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat(); setColor(trackColor)
-            }
-        }
-        private val fill = View(this@MainActivity).apply {
-            background = accentDrawable(dp(10).toFloat(), fillTop, fillBottom)
-        }
-        init {
-            root.addView(fill, FrameLayout.LayoutParams(0, dp(18)))
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(18))
-            lp.topMargin = dp(8); lp.bottomMargin = dp(8)
-            root.layoutParams = lp
-        }
-        fun describe(text: String) { root.contentDescription = text }
+    private fun setPage(page: HeroPage, hero: ArtStage) =
+        setContent(ScrollView(this).apply { isFillViewport = true; addView(page) }) { hero.topInset = it }
 
+    // ---------- Level meter: a bar, or a row of light bulbs at the gate ----------
+    private inner class LevelBar(private val levelLabel: TextView? = null, bulbs: Boolean = false) {
+        val root = LevelMeter(this@MainActivity, look, bulbs)
         fun describeLevel(level: Int, questionsLeft: Int) {
             levelLabel?.text = "Lv. $level"
-            describe(if (level == LevelSystem.MAX_LEVEL) "レベル$level。最高レベル到達"
-                else "レベル$level。次のレベルまであと約${questionsLeft}問")
+            root.contentDescription = levelDescription(level, questionsLeft)
         }
-        fun set(progress: Int) {
-            val p = progress.coerceIn(0, 100)
-            root.post {
-                fill.layoutParams = FrameLayout.LayoutParams(root.width * p / 100, dp(18))
-            }
-        }
+        fun set(progress: Int) { root.progress = progress / 100f }
         fun animate(from: Int, to: Int) {
             if (reduceMotion() || from == to) { set(to); return }
-            root.post {
-                val anim = ValueAnimator.ofInt(from.coerceIn(0, 100), to.coerceIn(0, 100))
-                anim.duration = 450
-                anim.addUpdateListener { a ->
-                    val p = a.animatedValue as Int
-                    fill.layoutParams = FrameLayout.LayoutParams(root.width * p / 100, dp(18))
-                }
-                anim.start()
+            ValueAnimator.ofInt(from, to).apply {
+                duration = 450
+                addUpdateListener { set(it.animatedValue as Int) }
+                start()
             }
         }
     }
+
+    private fun levelDescription(level: Int, questionsLeft: Int) =
+        if (level == LevelSystem.MAX_LEVEL) "レベル$level。最高レベル到達"
+        else "レベル$level。次のレベルまであと約${questionsLeft}問"
 
     private fun approxQuestionsLeft(xp: Int): Int =
         (LevelSystem.xpToNextLevel(xp, store.levelFloor) + LevelSystem.XP_NEW_CORRECT - 1) / LevelSystem.XP_NEW_CORRECT
@@ -530,284 +399,148 @@ class MainActivity : ComponentActivity() {
         return lv
     }
 
-    // ---------- Home: the level is the star, on a green unit-header card ----------
-    private fun buildHome(): View {
+    private fun owlForm(level: Int) = OwlForm(OwlGrowth.stageForLevel(level), store.evolutionPath, level)
+
+    // ---------- Home (G): the tonic fills up towards the next level ----------
+    private fun showHome() {
+        enter(World.TONIC)
         val xp = store.xp
         val level = currentLevel(xp)
         val today = ProgressStore.today()
         val doneToday = store.lastDailyDay == today
         val saved = store.loadSession()
+        val form = owlForm(level)
+        val bigType = resources.configuration.fontScale > 1.3f
 
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(24), dp(20), dp(20))
-        }
-        // Unit-header style: a flat green card, white type, yellow progress fill.
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(24), dp(24), dp(20))
-            background = accentDrawable(dp(24).toFloat(), pal.green)
-        }
-        // Mascot + speech bubble (v0.5.0): the owl cheers you on, one line a day.
-        // v0.18.0: the first days get a welcome (案7), and a returning player
-        // gets an おかえり before the daily rotation (案3) — coming back is
-        // the event worth celebrating, never a debt to mention.
+        val hero = TonicScene(this, form, LevelSystem.progressInLevel(xp, store.levelFloor),
+            type.numbers(World.TONIC), dark)
+        hero.contentDescription = levelDescription(level, approxQuestionsLeft(xp)) +
+            "。フクロウ。現在の姿は${OwlGrowth.stageName(form.stage, form.path)}"
+
+        val main = column(top = 14, bottom = 12)
+        main.addView(label(LevelSystem.titleForLevel(level), 26f, look.text))
+        main.addView(label(if (level >= LevelSystem.MAX_LEVEL) "オトナの達人に到達！"
+            else "あと約 ${approxQuestionsLeft(xp)} 問で Lv. ${level + 1}", sizeBody, look.sub))
+        // A word only when it helps: the first days, and after a break (v0.18.0).
         val gapDays = if (store.lastDailyDay >= 0) today - store.lastDailyDay else 0L
-        val cheer = when {
-            store.sessionsDone == 0 -> "はじめまして！まずは気楽に5問。間違えてもレベルは下がりません"
-            gapDays >= 2 -> "おかえり！久しぶりだね。無理なくいこう"
-            store.sessionsDone in 1..6 -> listOf(
-                "よく来たね！今日も気楽にいこう", "はじめの1週間は、楽しむのが仕事だよ",
-                "間違えても、レベルは下がりません")[(today % 3).toInt()]
-            else -> listOf(
-                "今日も5問、いってみよう！", "昨日の自分より、ちょっと大人に",
-                "「知らないと恥ずかしい」を1つ減らそう", "スキマ時間でレベルアップ！",
-                "無理なく、楽しくいこう")[(today % 5).toInt()]
+        val greeting = when {
+            store.sessionsDone == 0 -> "気楽に5問。間違えてもレベルは下がりません"
+            gapDays >= 2 -> "おかえり！ 無理なくいこう"
+            store.sessionsDone in 1..6 -> "間違えても、レベルは下がりません"
+            else -> null
         }
-        // Growth (v0.14.0): the owl's form follows the level; from the
-        // branch level on, tapping it toggles the evolution-path choice.
-        // v0.16.0: the owl lives in the bookshelf scene at the panel's foot
-        // (the shelf is its background); the header keeps only its bubble.
-        // The app-name line retired here (minimal pass: the user knows
-        // which app they opened; it carried no decision).
-        val owlStage = OwlGrowth.stageForLevel(level)
-        val owlPath = store.evolutionPath
-        var evoCard: View? = null
-        val bubble = label(cheer, sizeBody, pal.greenDark, bold = true).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat(); setColor(Color.WHITE)
-            }
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-        }
-        panel.addView(bubble)
-        panel.addView(label("Lv. $level", sizeHero, Color.WHITE, bold = true))
-        panel.addView(label(LevelSystem.titleForLevel(level), sizeHead, Color.WHITE, bold = true))
-        val bar = LevelBar(fillTop = pal.yellow, fillBottom = pal.yellow, trackColor = pal.greenDark)
-        bar.describeLevel(level, approxQuestionsLeft(xp))
-        bar.set(LevelSystem.progressInLevel(xp, store.levelFloor))
-        panel.addView(bar.root)
-        if (level >= LevelSystem.MAX_LEVEL) {
-            panel.addView(label("オトナの達人に到達！", sizeBody, pal.yellow, bold = true))
-        } else {
-            panel.addView(label("あと約 ${approxQuestionsLeft(xp)} 問", sizeBody, Color.WHITE))
-        }
-        val leadWithActions = resources.configuration.fontScale > 1.3f
-        if (!leadWithActions) col.addView(panel)
+        if (greeting != null && !bigType) main.addView(label(greeting, sizeSmall, look.sub))
+
         if (saved != null && !saved.counted && saved.index < saved.items.size) {
-            val resume = primaryButton("つづきから（${saved.index + 1}問目）") { resumeSavedSession() }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = dp(16)
-            col.addView(resume, lp)
-            col.addView(secondaryButton("今日の5問を新しくはじめる") { requestSession(0) })
+            main.addView(primaryButton("つづきから（${saved.index + 1}問目）") { resumeSavedSession() }, matchWrap(12))
+            main.addView(quietButton("今日の5問を新しくはじめる") { requestSession(0) }, matchWrap(6))
         } else {
-            val start = primaryButton(if (doneToday) "おかわり5問" else "今日の5問をはじめる") { requestSession(0) }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = dp(16)
-            col.addView(start, lp)
-            col.addView(Button(this).apply {
-                text = if (doneToday) "かるく おかわり3問" else "かるく3問で はじめる"
-                textSize = sizeBody
-                setTextColor(grey)
-                background = null
-                minHeight = dp(48)
-                paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            main.addView(primaryButton(if (doneToday) "おかわり5問" else "今日の5問をはじめる") { requestSession(0) }, matchWrap(12))
+            main.addView(quietButton(if (doneToday) "かるく おかわり3問" else "かるく3問で はじめる") {
+                requestSession(0, size = 3)
+            }.apply {
                 contentDescription = if (doneToday) "時間がなければ、3問だけおかわりする" else "時間がなければ、3問だけ始める"
-                setOnClickListener { requestSession(0, size = 3) }
+            }, matchWrap(6))
+        }
+
+        val rest = column(bottom = 20)
+        if (greeting != null && bigType) rest.addView(label(greeting, sizeSmall, look.sub))
+
+        val states = store.allStates()
+        val rates = Questions.categories.map { cat ->
+            val qs = Questions.all.filter { it.category == cat }
+            if (qs.isEmpty()) 0f else qs.count { q -> states[q.id]?.let(ReviewLogic::isGraduated) == true } / qs.size.toFloat()
+        }
+        rest.addView(BottleShelf(this, rates, type.words(World.TONIC), dark).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "ジャンルごとの、覚えた問題の割合。" + Questions.categories.mapIndexed { i, cat ->
+                "$cat ${(rates[i] * 100).toInt()}パーセント。"
+            }.joinToString("") + "タップでカテゴリへ"
+            setOnClickListener { showScreen(2) }
+        }, matchWrap(8))
+        rest.addView(label("覚えた分だけ、瓶がいっぱいになります", sizeSmall, look.sub), matchWrap(6))
+
+        // Seasonal note (v0.15.0): only while a calendar event is active.
+        Seasonal.activeOn(LocalDate.ofEpochDay(today))?.let { (ev, window) ->
+            rest.addView(label("今日は何の日", sizeHead, look.text), matchWrap(20))
+            rest.addView(label("${ev.name} 〜${window.second.monthValue}/${window.second.dayOfMonth}", sizeBody, look.accent))
+            rest.addView(label(ev.note, sizeBody, look.text, bodyLeading = true))
+        }
+
+        // Evolution path (v0.14.0): open until a path is picked; afterwards a
+        // tap on the owl brings it back.
+        if (OwlGrowth.canBranch(level)) {
+            val chooser = column(side = 0, top = 20)
+            chooser.addView(label(if (form.path == OwlGrowth.PATH_NONE) "フクロウが進化のとき！ どっちに育てる？"
+                else "進化の方向", sizeHead, look.text))
+            chooser.addView(evolutionOptions(form) { showScreen(0) }, matchWrap(8))
+            chooser.visibility = if (form.path == OwlGrowth.PATH_NONE) View.VISIBLE else View.GONE
+            rest.addView(chooser)
+            hero.place(View(this).apply {
+                isClickable = true
+                isFocusable = true
+                contentDescription = "フクロウ。タップで進化の方向を選べます"
+                setOnClickListener {
+                    val open = chooser.visibility != View.VISIBLE
+                    chooser.visibility = if (open) View.VISIBLE else View.GONE
+                    if (open) chooser.post {
+                        chooser.requestRectangleOnScreen(android.graphics.Rect(0, 0, chooser.width, chooser.height), reduceMotion())
+                    }
+                }
+            }, 42f, 112f, 220f, 290f)
+        }
+        // 応援の一言は、1セット終えてから。準備（受け取り）は、この画面からだけ。
+        if (store.sessionsDone > 0) {
+            rest.addView(quietButton("応援の一言について") {
+                backToHome.isEnabled = true
+                showAiDiagnostics()
+            }, matchWrap(16))
+        }
+        setPage(HeroPage(this, hero, main, rest).apply { minHero = if (bigType) 0.2f else 0.3f }, hero)
+    }
+
+    private fun evolutionOptions(form: OwlForm, onPicked: () -> Unit): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(OwlGrowth.PATH_CUTE to "かわいく", OwlGrowth.PATH_COOL to "かっこよく").forEach { (path, name) ->
+            val selected = form.path == path
+            val paint = if (selected) look.right else look.option
+            val opt = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                background = solid(paint.first, look.radius, paint.third, look.lineWidth)
+                isClickable = true
+                isFocusable = true
+                contentDescription = if (selected) "$name 進化（選択中）" else "$name 進化にする"
+                setOnClickListener { store.evolutionPath = path; onPicked() }
+            }
+            opt.addView(OwlPortrait(this, OwlForm(maxOf(3, form.stage), path, form.level)),
+                LinearLayout.LayoutParams(dp(92), dp(92)))
+            opt.addView(label(if (selected) "$name（選択中）" else name, sizeBody, paint.second).apply { gravity = Gravity.CENTER })
+            row.addView(opt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                if (path == OwlGrowth.PATH_COOL) leftMargin = dp(10)
             })
         }
-
-        if (leadWithActions) col.addView(panel)
-
-        val shelfPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(12), dp(24), dp(20))
-            background = accentDrawable(dp(24).toFloat(), pal.green)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) }
-        }
-        val nextOwl = OwlGrowth.nextStageLevel(level)
-        shelfPanel.addView(label(when {
-            owlStage >= 4 -> "フクロウ：${OwlGrowth.stageName(owlStage, owlPath)}（最終形）"
-            OwlGrowth.canBranch(level) && owlPath == OwlGrowth.PATH_NONE ->
-                "フクロウ：${OwlGrowth.stageName(owlStage, owlPath)}（タップで進化の方向を選べます）"
-            nextOwl != null -> "フクロウ：${OwlGrowth.stageName(owlStage, owlPath)}（Lv. $nextOwl で進化）"
-            else -> "フクロウ：${OwlGrowth.stageName(owlStage, owlPath)}"
-        }, sizeSmall, Color.WHITE))
-        shelfPanel.addView(label("本は、覚えた問題の分だけ増えます", sizeSmall, Color.WHITE))
-
-        // Bookshelf scene (v0.16.0): the shelf is the owl's background AND
-        // the progress display — five shelves inside the panel, books fill
-        // with each genre's graduation ratio, and the owl stands on the
-        // bottom shelf. The labelled card version retired here (minimal
-        // pass: same data, shown once, as a picture); exact numbers live
-        // on the Categories tab, the summary in the content description.
-        val statesH = store.allStates()
-        val booksArr = IntArray(Questions.categories.size)
-        val completeArr = BooleanArray(Questions.categories.size)
-        val colorArr = IntArray(Questions.categories.size)
-        val detailSummary = StringBuilder()
-        Questions.categories.forEachIndexed { idx, cat ->
-            val qs = Questions.all.filter { it.category == cat }
-            val grad = qs.count { q -> statesH[q.id]?.let { ReviewLogic.isGraduated(it) } == true }
-            val rate = if (qs.isEmpty()) 0 else grad * 100 / qs.size
-            detailSummary.append("${cat.substringBefore("・")} ${rate}パーセント。")
-            booksArr[idx] = Bookshelf.booksFor(grad, qs.size)
-            completeArr[idx] = Bookshelf.isComplete(grad, qs.size)
-            colorArr[idx] = pal.categoryColors[idx % pal.categoryColors.size]
-        }
-        val totalBooks = booksArr.sum()
-        val shelfSummary = "フクロウの本棚。現在${totalBooks}冊。カテゴリ別の卒業割合。${detailSummary}タップでカテゴリ一覧へ。"
-        val darkNow = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val scene = FrameLayout(this)
-        val shelfScene = ShelfSceneView(this, booksArr, completeArr, colorArr, darkNow)
-        shelfScene.contentDescription = shelfSummary
-        shelfScene.isClickable = true
-        shelfScene.setOnClickListener { showScreen(2) }
-        scene.addView(shelfScene, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val sceneOwl = MascotView(this, owlStage, owlPath, level)
-        sceneOwl.contentDescription = if (OwlGrowth.canBranch(level))
-            "フクロウ。現在の姿は${OwlGrowth.stageName(owlStage, owlPath)}。タップで進化の方向を選べます"
-        else "フクロウ。現在の姿は${OwlGrowth.stageName(owlStage, owlPath)}"
-        if (OwlGrowth.canBranch(level)) {
-            sceneOwl.isClickable = true
-            sceneOwl.setOnClickListener {
-                evoCard?.let { it.visibility = if (it.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
-            }
-        }
-        val owlLp = FrameLayout.LayoutParams(dp(62), dp(68))
-        owlLp.gravity = Gravity.BOTTOM or Gravity.END
-        owlLp.marginEnd = dp(14)
-        owlLp.bottomMargin = if (owlStage == 0) dp(3) else dp(8)
-        scene.addView(sceneOwl, owlLp)
-        val sceneLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(216))
-        sceneLp.topMargin = dp(14)
-        shelfPanel.addView(scene, sceneLp)
-        col.addView(shelfPanel)
-
-        // Seasonal card (v0.15.0): shown only while a calendar event is
-        // active — the calendar supplies the reason to open the app, and
-        // outside the window the home is exactly as before. Facts only
-        // (docs/季節の常識_設計案.md: 盛らない・煽らない).
-        Seasonal.activeOn(LocalDate.ofEpochDay(today))?.let { (ev, window) ->
-            val seasonCard = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-                background = cardDrawable(dp(20).toFloat())
-            }
-            val seasonHead = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            seasonHead.addView(label("今日は何の日", sizeHead, pal.textMain, bold = true))
-            val seasonChip = label("${ev.name} 〜${window.second.monthValue}/${window.second.dayOfMonth}",
-                sizeSmall, Color.WHITE, bold = true).apply {
-                background = accentDrawable(dp(12).toFloat(), seasonAccent)
-                setPadding(dp(10), dp(3), dp(10), dp(3))
-            }
-            val chipLp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            chipLp.leftMargin = dp(10)
-            seasonHead.addView(seasonChip, chipLp)
-            seasonCard.addView(seasonHead)
-            seasonCard.addView(label(ev.note, sizeBody, pal.textMain))
-            val slp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            slp.topMargin = dp(16)
-            col.addView(seasonCard, slp)
-        }
-
-        // Evolution-path choice (v0.14.0): appears at the branch level; it
-        // stays visible until a path is picked, then the mascot tap toggles
-        // it so the user can change their mind.
-        if (OwlGrowth.canBranch(level)) {
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-                background = cardDrawable(dp(20).toFloat())
-            }
-            card.addView(label(
-                if (owlPath == OwlGrowth.PATH_NONE) "フクロウが進化のとき！ どっちに育てる？" else "進化の方向",
-                sizeHead, pal.textMain, bold = true))
-            val options = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val previewStage = maxOf(3, owlStage)
-            listOf(
-                OwlGrowth.PATH_CUTE to "かわいく",
-                OwlGrowth.PATH_COOL to "かっこよく",
-            ).forEach { (pathOpt, name) ->
-                val selected = owlPath == pathOpt
-                val opt = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    setPadding(dp(8), dp(10), dp(8), dp(10))
-                    background = if (selected) accentDrawable(dp(16).toFloat(), pal.yellow) else cardDrawable(dp(16).toFloat())
-                    isClickable = true
-                    contentDescription = if (selected) "$name 進化（選択中）" else "$name 進化にする"
-                    setOnClickListener { store.evolutionPath = pathOpt; showScreen(0) }
-                }
-                opt.addView(MascotView(this, previewStage, pathOpt, level), LinearLayout.LayoutParams(dp(64), dp(72)))
-                opt.addView(label(if (selected) "$name（選択中）" else name, sizeBody,
-                        if (selected) pal.yellowText else pal.textMain, bold = true))
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                if (pathOpt == OwlGrowth.PATH_CUTE) lp.rightMargin = dp(10)
-                options.addView(opt, lp)
-            }
-            card.addView(options)
-            card.visibility = if (owlPath == OwlGrowth.PATH_NONE) View.VISIBLE else View.GONE
-            val clp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            clp.topMargin = dp(16)
-            col.addView(card, clp)
-            evoCard = card
-        }
-        // 応援の一言は、1セット終えてから。初回のホームには出さない。
-        // 準備（受け取り）は、この画面からだけ。
-        if (store.sessionsDone > 0) {
-            val aiChip = label("応援の一言について", sizeSmall, grey).apply {
-                gravity = Gravity.CENTER
-                isClickable = true
-                contentDescription = "応援の一言について確認する"
-                setPadding(dp(12), dp(16), dp(12), dp(6))
-                setOnClickListener {
-                    backToHome.isEnabled = true
-                    setContent(buildAiDiagnostics())
-                }
-            }
-            val chipLp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            chipLp.topMargin = dp(10)
-            col.addView(aiChip, chipLp)
-        }
-        return ScrollView(this).apply { addView(col) }
+        return row
     }
 
     /**
      * 端末AIの診断画面（v0.22.0、組み込みガイドの3点セット）：
      * 状態確認／モデルを準備（DLはここからだけ）／生成を試す。
-     * ユーザー向け文面には状態の言葉だけを出し、失敗の詳細
-     * （例外名＋メッセージ）は下部に小さく保全表示する。
+     * 画面には状態の言葉だけを出す。
      */
-    private fun buildAiDiagnostics(): View {
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(20))
-        }
-        col.addView(label("応援の一言", sizeHead, navy, bold = true))
+    private fun showAiDiagnostics() {
+        enter(World.TONIC)
+        val col = column(bottom = 20)
+        col.addView(label("応援の一言", sizeHead, look.text))
         col.addView(label(
             "対応しているスマホでは、結果のあとに短い応援が付きます。問題を外に送ることはありません。準備が必要なときは、応援用のデータをこのスマホに受け取ります。",
-            sizeSmall, grey))
-        val statusLabel = label("状態：確認中…", sizeBody, pal.textMain, bold = true)
-        val stLp = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        stLp.topMargin = dp(16)
-        col.addView(statusLabel, stLp)
-        val resultLabel = label("", sizeBody, pal.textMain)
-        val rLp = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        rLp.topMargin = dp(10)
-        col.addView(resultLabel, rLp)
+            sizeSmall, look.sub, bodyLeading = true))
+        val statusLabel = label("状態：確認中…", sizeBody, look.text)
+        col.addView(statusLabel, matchWrap(16))
+        val resultLabel = label("", sizeBody, look.text)
+        col.addView(resultLabel, matchWrap(10))
 
         fun statusText(status: AiStatus): String = when (status) {
             AiStatus.AVAILABLE -> "状態：使えます"
@@ -828,11 +561,8 @@ class MainActivity : ComponentActivity() {
                 resultLabel.text = if (ok) "これからは、結果のあとに応援の一言が出ます。" else "準備できませんでした。"
             }
         }
-        val pLp = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        pLp.topMargin = dp(18)
-        col.addView(prepareBtn, pLp)
-        val verifyBtn = secondaryButton("試しに一言出してみる") {
+        col.addView(prepareBtn, matchWrap(18))
+        col.addView(secondaryButton("試しに一言出してみる") {
             val my = ++gen
             resultLabel.text = "作っています…"
             aiScope.launch {
@@ -841,16 +571,8 @@ class MainActivity : ComponentActivity() {
                 resultLabel.text = text?.let { "出ました：「$it」" } ?: "出せませんでした。"
                 if (text != null) statusLabel.text = "状態：使えます"
             }
-        }
-        val vLp = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        vLp.topMargin = dp(10)
-        col.addView(verifyBtn, vLp)
-        val backBtn = secondaryButton("戻る") { showScreen(0) }
-        val bLp = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        bLp.topMargin = dp(18)
-        col.addView(backBtn, bLp)
+        }, matchWrap(10))
+        col.addView(quietButton("戻る") { showScreen(0) }, matchWrap(10))
 
         val my = ++gen
         aiScope.launch {
@@ -859,60 +581,67 @@ class MainActivity : ComponentActivity() {
             statusLabel.text = statusText(status)
             prepareBtn.visibility = if (status == AiStatus.NEEDS_DOWNLOAD) View.VISIBLE else View.GONE
         }
-        return ScrollView(this).apply { addView(col) }
+        setContent(ScrollView(this).apply { addView(col) }) { col.setPadding(dp(20), dp(24) + it, dp(20), dp(20)) }
     }
 
-    private fun primaryButtonBackground() = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_pressed), chunkyPressed(dp(16).toFloat(), pal.greenDark))
-        addState(intArrayOf(), chunkyDrawable(dp(16).toFloat(), pal.green, pal.greenDark))
-    }
-
-    private fun primaryButton(text: String, onClick: () -> Unit): Button = Button(this).apply {
-        this.text = text
-        textSize = sizeBody
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(pal.greenTextOn)
-        minHeight = dp(48)
-        // Chunky green button; pressed = the edge drops away (pushed in).
-        background = primaryButtonBackground()
-        setOnClickListener { onClick() }
-    }
-
-    /** Secondary action: white chunky button with a grey edge (Duolingo style). */
-    private fun secondaryButton(text: String, onClick: () -> Unit): Button = Button(this).apply {
-        this.text = text
-        textSize = sizeBody
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(navy)
-        background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), chunkyPressed(dp(16).toFloat(), pal.tabSelBg))
-            addState(intArrayOf(), chunkyDrawable(dp(16).toFloat(), pal.surface, pal.border, stroke = pal.border))
+    // ---------- Buttons ----------
+    private fun primaryFace(): Drawable {
+        if (look.world == World.WHEEL) {
+            return pressable(TicketDrawable(look.cta, dp(11).toFloat(), dp(4).toFloat()),
+                TicketDrawable(look.accent and 0xFFFFFF or (0xCC shl 24), dp(11).toFloat(), dp(4).toFloat()))
         }
+        // A thick lower edge; pressing drops the face onto it.
+        val raised = LayerDrawable(arrayOf(solid(look.ctaEdge, look.ctaRadius), solid(look.cta, look.ctaRadius)))
+        raised.setLayerInset(1, 0, 0, 0, dp(5))
+        val pushed = LayerDrawable(arrayOf(solid(look.cta, look.ctaRadius)))
+        pushed.setLayerInset(0, 0, dp(5), 0, 0)
+        return pressable(raised, pushed)
+    }
+
+    private fun button(text: String, onClick: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        textSize = sizeBody
+        typeface = type.words(look.world)
+        isAllCaps = false
+        stateListAnimator = null
+        setPadding(dp(16), dp(8), dp(16), dp(8))
         setOnClickListener { onClick() }
     }
 
-    /** Choice/judge button: white chunky card style, blue tint when pressed. */
-    private fun glassButton(text: String, onClick: () -> Unit): Button = Button(this).apply {
-        this.text = text
-        textSize = sizeBody
-        setTextColor(navy)
-        val normal = chunkyDrawable(dp(16).toFloat(), pal.surface, pal.border, stroke = pal.border)
-        val pressed = chunkyPressed(dp(16).toFloat(), pal.tabSelBg)
-        background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressed)
-            addState(intArrayOf(), normal)
-        }
-        setOnClickListener { onClick() }
+    private fun asPrimary(b: Button) {
+        b.textSize = 18f
+        b.minHeight = dp(58)
+        b.minimumHeight = dp(58)
+        b.setTextColor(look.ctaText)
+        b.background = primaryFace()
+        b.setPadding(dp(16), dp(8), dp(16), if (look.world == World.WHEEL) dp(8) else dp(13))
+    }
+
+    private fun primaryButton(text: String, onClick: () -> Unit): Button = button(text, onClick).also(::asPrimary)
+
+    /** Secondary action: an outline, never filled, so it stays behind the main button. */
+    private fun secondaryButton(text: String, onClick: () -> Unit): Button = button(text, onClick).apply {
+        val line = if (look.world == World.TONIC) look.text else look.accent
+        setTextColor(look.text)
+        minHeight = dp(50)
+        background = pressable(solid(Color.TRANSPARENT, look.ctaRadius, line, 2),
+            solid(line and 0xFFFFFF or (0x33 shl 24), look.ctaRadius, line, 2))
+    }
+
+    private fun choiceFace(paint: Triple<Int, Int, Int>) = solid(paint.first, look.radius, paint.third, look.lineWidth)
+
+    private fun choiceButton(text: String, onClick: () -> Unit): Button = button(text, onClick).apply {
+        setTextColor(look.option.second)
+        minHeight = dp(56)
+        background = pressable(choiceFace(look.option), solid(look.dim.first, look.radius, look.option.third, look.lineWidth))
     }
 
     /** 選択肢ではない静かな操作。枠を付けないので、答えのボタンと並んで見えない。 */
-    private fun quietButton(text: String, onClick: () -> Unit): Button = Button(this).apply {
-        this.text = text
+    private fun quietButton(text: String, onClick: () -> Unit): Button = button(text, onClick).apply {
         textSize = sizeSmall
-        setTextColor(grey)
+        setTextColor(look.sub)
         background = null
         minHeight = dp(48)
-        setOnClickListener { onClick() }
     }
 
     // ---------- Session ----------
@@ -1048,77 +777,49 @@ class MainActivity : ComponentActivity() {
     private fun showQuestion() {
         showingResult = false
         backToHome.isEnabled = true
+        val world = Look.worldForMode(sMode)
+        enter(world, question = true)
+        selectTab(when (world) { World.FORTUNE -> 1; World.WHEEL -> 2; else -> 0 })
         val item = sItems[sIndex]
         val q = item.q
         val xpNow = store.xp
         val levelNow = currentLevel(xpNow)
+        val paper = world == World.FORTUNE
 
-        val rootCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(12))
-        }
-        // Header: progress text + the category as a GLASS pill (v0.3.2: surfaces
-        // are not painted; the category colour appears only as a small dot).
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        headerRow.addView(label("${sIndex + 1} / ${sItems.size}", sizeSmall, grey, bold = true))
-        val catIdx = Questions.categories.indexOf(q.category).coerceAtLeast(0)
-        val catColor = pal.categoryColors[catIdx % pal.categoryColors.size]
-        val catText = if (Color.luminance(catColor) > 0.179f) Color.BLACK else Color.WHITE
-        val catPill = label(q.category, sizeSmall, catText, bold = true).apply {
-            background = accentDrawable(dp(12).toFloat(), catColor)
-            setPadding(dp(10), dp(3), dp(10), dp(3))
-        }
-        val pillLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        pillLp.leftMargin = dp(8)
-        headerRow.addView(catPill, pillLp)
-        // Seasonal tag (v0.15.0): this question arrived via the calendar slot.
-        if (Seasonal.eventOf(q.id) != null) {
-            val seasonPill = label("季節", sizeSmall, Color.WHITE, bold = true).apply {
-                background = accentDrawable(dp(12).toFloat(), seasonAccent)
-                setPadding(dp(10), dp(3), dp(10), dp(3))
-            }
-            val sLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            sLp.leftMargin = dp(6)
-            headerRow.addView(seasonPill, sLp)
-        }
-        // UX3-03: the category is stated once, by the pill. The pictogram
-        // disc that used to sit next to it only repeated the same category;
-        // the pictograms live on as the canonical icons on the Categories tab.
-        rootCol.addView(headerRow)
-
+        // Header: genre, position in the set, and the level.
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val count = label("${sIndex + 1} / ${sItems.size}", sizeBody, look.text)
+        val genre = label(q.category, sizeBody, if (world == World.TONIC) look.text else look.accent)
+        val season = if (Seasonal.eventOf(q.id) != null) label("季節", sizeSmall, look.text) else null
+        val headRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        val tail = listOfNotNull(season, count)
+        val headWidth = if (paper) resources.displayMetrics.widthPixels - dp(52) else (resources.displayMetrics.widthPixels * 0.56f).toInt()
+        genre.maxWidth = headWidth - tail.sumOf { it.measure(free, free); it.measuredWidth + dp(12) }
+        headRow.addView(genre)
+        if (paper) headRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        tail.forEach { headRow.addView(it, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) }) }
+        header.addView(headRow)
         val barRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val levelLabel = label("", sizeBody, navy, bold = true)
+        val levelLabel = label("", sizeBody, look.text, number = true)
         barRow.addView(levelLabel)
-        val miniBar = LevelBar(levelLabel = levelLabel)
+        val miniBar = LevelBar(levelLabel)
         miniBar.describeLevel(levelNow, approxQuestionsLeft(xpNow))
         miniBar.set(LevelSystem.progressInLevel(xpNow, store.levelFloor))
-        val barLp = LinearLayout.LayoutParams(0, dp(18), 1f)
-        barLp.leftMargin = dp(12)
-        barRow.addView(miniBar.root, barLp)
-        rootCol.addView(barRow)
+        barRow.addView(miniBar.root, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
+        header.addView(barRow, LinearLayout.LayoutParams(
+            if (paper) ViewGroup.LayoutParams.MATCH_PARENT else headWidth, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val scrollCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(8))
-        }
-        if (q.type != QType.CARD && q.figure.isNotEmpty()) {
-            // Figure question (v0.7.0): the sign is drawn in code above the prompt.
-            // UX3-02: card questions carry their prompt (and figure) on the
-            // card face itself, so the header copy is quiz-only.
-            val figRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-            figRow.addView(SignView(this, q.figure), LinearLayout.LayoutParams(dp(118), dp(118)))
-            val figLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            figLp.bottomMargin = dp(6)
-            scrollCol.addView(figRow, figLp)
-        }
+        val scrollCol = column(side = 0, top = 4, bottom = 8)
         if (q.type != QType.CARD) {
-            scrollCol.addView(label(q.prompt, sizeHead, navy, bold = true))
+            if (q.figure.isNotEmpty()) {
+                // UX3-02: a card carries its own prompt and figure, so this is quiz-only.
+                scrollCol.addView(SignView(this, q.figure), LinearLayout.LayoutParams(dp(118), dp(118)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(6)
+                })
+            }
+            scrollCol.addView(label(q.prompt, sizeHead, look.text).apply { setLineSpacing(0f, 1.2f) })
         }
 
         val feedback = LinearLayout(this).apply {
@@ -1127,20 +828,39 @@ class MainActivity : ComponentActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val nextBtn = quietButton(advanceLabel()) { goNext() }
-        nextBtn.minHeight = dp(48)
-        val nextLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        nextLp.topMargin = dp(8)
-
-        if (q.type == QType.CARD) {
-            buildCard(item, scrollCol, feedback, nextBtn, miniBar)
-        } else {
-            buildQuiz(item, scrollCol, feedback, nextBtn, miniBar)
-        }
+        if (q.type == QType.CARD) buildCard(item, scrollCol, feedback, nextBtn, miniBar)
+        else buildQuiz(item, scrollCol, feedback, nextBtn, miniBar)
         scrollCol.addView(feedback)
-        rootCol.addView(ScrollView(this).apply { addView(scrollCol) },
+
+        val body = if (paper) column(side = 26, top = 18, bottom = 24) else column(top = 12, bottom = 10)
+        if (paper) body.addView(header)
+        body.addView(ScrollView(this).apply { isVerticalFadingEdgeEnabled = false; addView(scrollCol) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        rootCol.addView(nextBtn, nextLp)
-        setContent(rootCol)
+        body.addView(nextBtn, matchWrap(6))
+
+        val strip = WatcherStrip(this, world, owlForm(levelNow), dark)
+        val top = FrameLayout(this)
+        top.addView(strip, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (paper) {
+            // Leave the paper its room on small phones and with large type.
+            if (resources.configuration.screenHeightDp < 720 || resources.configuration.fontScale > 1.3f) strip.maxHeight = dp(104)
+        } else {
+            top.addView(header, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val ground = FrameLayout(this)
+        ground.addView(QuestionGround(this, world), FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        ground.addView(body, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val page = column(side = 0)
+        page.addView(top, matchWrap())
+        page.addView(ground, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        watcher = strip
+        setContent(page, ground = Look.of(world, dark).bg) {
+            strip.topInset = it
+            if (!paper) header.setPadding(dp(20), dp(14) + it, 0, dp(20))
+        }
 
         if (sAnswered) renderAnswered(item, feedback, nextBtn, scrollCol, animateBar = false)
     }
@@ -1148,64 +868,51 @@ class MainActivity : ComponentActivity() {
     private fun buildQuiz(item: SItem, col: LinearLayout, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
         val buttons = mutableListOf<Button>()
         item.choices.forEachIndexed { i, choice ->
-            val b = glassButton(choice) { onQuizAnswered(item, i, buttons, feedback, nextBtn, miniBar) }
+            val b = choiceButton(choice) { onQuizAnswered(item, i, buttons, feedback, nextBtn, miniBar) }
             b.gravity = Gravity.CENTER_VERTICAL
             buttons += b
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = dp(12)
-            col.addView(b, lp)
+            col.addView(b, matchWrap(10))
         }
         col.tag = buttons
     }
 
     private fun buildCard(item: SItem, col: LinearLayout, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
         val q = item.q
-        col.addView(label("まず頭の中で答えてから、めくってください", sizeSmall, grey))
+        col.addView(label("まず頭の中で答えてから、めくってください", sizeSmall, look.sub))
         val cardBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(24), dp(16), dp(24))
-            background = cardDrawable(dp(24).toFloat())
+            background = choiceFace(look.option)
         }
+        // The eye stays shut away once the answer is face up.
+        val eye = if (look.world == World.FORTUNE && q.figure.isEmpty()) EyeMark(this, look) else null
+        if (eye != null) cardBox.addView(eye, LinearLayout.LayoutParams(dp(64), dp(38)).apply { bottomMargin = dp(10) })
         if (q.figure.isNotEmpty()) {
-            val fig = SignView(this, q.figure)
-            val figLp2 = LinearLayout.LayoutParams(dp(104), dp(104))
-            figLp2.bottomMargin = dp(10)
-            cardBox.addView(fig, figLp2)
+            cardBox.addView(SignView(this, q.figure), LinearLayout.LayoutParams(dp(104), dp(104)).apply { bottomMargin = dp(10) })
         }
-        val frontText = label(q.prompt, sizeHead, navy, bold = true).apply { gravity = Gravity.CENTER }
-        val backText = label(q.cardBack, sizeHead, navy, bold = true).apply {
-            gravity = Gravity.CENTER; visibility = View.GONE
-        }
+        val frontText = label(q.prompt, sizeHead, look.option.second).apply { gravity = Gravity.CENTER }
+        val backText = label(q.cardBack, sizeHead, look.option.second).apply { gravity = Gravity.CENTER; visibility = View.GONE }
         cardBox.addView(frontText); cardBox.addView(backText)
-        val cardLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        cardLp.topMargin = dp(16)
-        col.addView(cardBox, cardLp)
+        col.addView(cardBox, matchWrap(12))
 
-        val judgeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            visibility = View.GONE
-        }
-        val notYet = glassButton("まだだった") { }
-        val remembered = glassButton("思い出せた") { }
+        val judgeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
+        val notYet = choiceButton("まだだった") { }
+        val remembered = choiceButton("思い出せた") { }
         notYet.setOnClickListener { onCardJudged(item, false, listOf(notYet, remembered), feedback, nextBtn, miniBar) }
         remembered.setOnClickListener { onCardJudged(item, true, listOf(notYet, remembered), feedback, nextBtn, miniBar) }
         judgeRow.addView(notYet, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val rLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        rLp.leftMargin = dp(12)
-        judgeRow.addView(remembered, rLp)
-        val jLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        jLp.topMargin = dp(12)
-        col.addView(judgeRow, jLp)
-        col.tag = listOf(cardBox, frontText, backText, judgeRow, notYet, remembered)
+        judgeRow.addView(remembered, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(12) })
+        col.addView(judgeRow, matchWrap(12))
 
         lateinit var flip: Button
+        val showBack = {
+            frontText.visibility = View.GONE
+            eye?.visibility = View.GONE
+            backText.visibility = View.VISIBLE
+            judgeRow.visibility = View.VISIBLE
+        }
         flip = primaryButton("カードをめくる") {
-            val showBack = {
-                frontText.visibility = View.GONE
-                backText.visibility = View.VISIBLE
-                judgeRow.visibility = View.VISIBLE
-            }
             if (reduceMotion()) {
                 showBack()
             } else {
@@ -1217,17 +924,22 @@ class MainActivity : ComponentActivity() {
             }
             flip.visibility = View.GONE
         }
-        val fLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
-        fLp.topMargin = dp(16)
-        col.addView(flip, fLp)
+        col.addView(flip, matchWrap(16))
         if (sAnswered) {
             flip.visibility = View.GONE
-            frontText.visibility = View.GONE
-            backText.visibility = View.VISIBLE
-            judgeRow.visibility = View.VISIBLE
-            listOf(notYet, remembered).forEach { it.isEnabled = false; it.alpha = 0.5f }
+            showBack()
+            settleJudgement(listOf(notYet, remembered), sChosen == 1)
         }
     }
+
+    /** After judging a card, only the button that was pressed stays lit. */
+    private fun settleJudgement(judgeButtons: List<Button>, remembered: Boolean) =
+        judgeButtons.forEachIndexed { i, b ->
+            b.isEnabled = false
+            val paint = if ((i == 1) == remembered) { if (remembered) look.right else look.option } else look.dim
+            b.setTextColor(paint.second)
+            b.background = choiceFace(paint)
+        }
 
     private fun onQuizAnswered(item: SItem, chosen: Int, buttons: List<Button>, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
         if (sAnswered) return
@@ -1248,7 +960,7 @@ class MainActivity : ComponentActivity() {
         val levelBefore = currentLevel(xpBefore)
         applyAnswer(item.q, remembered)
         persistSession()
-        judgeButtons.forEach { it.isEnabled = false; it.alpha = 0.5f }
+        settleJudgement(judgeButtons, remembered)
         renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, buttons = judgeButtons, miniBar = miniBar)
     }
 
@@ -1278,27 +990,18 @@ class MainActivity : ComponentActivity() {
                 Chime.correct(this)
             }
         }
+        watcher?.react(correct, animateBar)
         if (q.type != QType.CARD) {
             val btns = buttons ?: (scrollCol?.tag as? List<*>)?.filterIsInstance<Button>() ?: emptyList()
             btns.forEachIndexed { i, b ->
                 b.isEnabled = false
-                if (i == item.answerIndex) {
-                    b.text = "○ ${item.choices[i]}"
-                    b.setTextColor(pal.correctText)
-                    b.background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat(); setColor(pal.correctBg)
-                        setStroke(dp(2), pal.correctBorder)
-                    }
-                } else if (!correct && i == sChosen) {
-                    b.text = "× ${item.choices[i]}"
-                    b.setTextColor(pal.wrongText)
-                    b.background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat(); setColor(pal.wrongBgC)
-                        setStroke(dp(2), pal.wrongBorder)
-                    }
-                } else {
-                    b.alpha = 0.55f
+                val paint = when {
+                    i == item.answerIndex -> { b.text = "○ ${item.choices[i]}"; look.right }
+                    !correct && i == sChosen -> { b.text = "× ${item.choices[i]}"; look.miss }
+                    else -> look.dim
                 }
+                b.setTextColor(paint.second)
+                b.background = choiceFace(paint)
             }
         }
         if (miniBar != null) {
@@ -1318,11 +1021,11 @@ class MainActivity : ComponentActivity() {
         }
         showFeedback(item, correct, feedback, store.xp - xpBefore)
         nextBtn.text = advanceLabel()
-        nextBtn.textSize = sizeBody
-        nextBtn.typeface = Typeface.DEFAULT_BOLD
-        nextBtn.setTextColor(pal.greenTextOn)
-        nextBtn.background = primaryButtonBackground()
-
+        asPrimary(nextBtn)
+        // Bring the explanation into view; the answers stay just above it.
+        if (animateBar) feedback.post {
+            feedback.requestRectangleOnScreen(android.graphics.Rect(0, 0, feedback.width, feedback.height), reduceMotion())
+        }
     }
 
     /** Small celebratory bounce (v0.13.0); skipped when motion is reduced. */
@@ -1386,17 +1089,10 @@ class MainActivity : ComponentActivity() {
         val q = item.q
         feedback.removeAllViews()
         feedback.visibility = View.VISIBLE
-        // Duolingo-style feedback banner: green tint = correct, red tint = "not
-        // quite" (informative colour, no shaming).
-        feedback.background = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(if (correct) pal.correctBg else pal.wrongBgC)
-        }
-        feedback.setPadding(dp(16), dp(14), dp(16), dp(14))
-        // The banner pops in (v0.13.0) — a tiny bit of theatre for the reveal.
+        feedback.setPadding(dp(4), dp(14), dp(4), dp(8))
         if (!reduceMotion()) {
-            feedback.scaleX = 0.97f; feedback.scaleY = 0.97f; feedback.alpha = 0.5f
-            feedback.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(180).start()
+            feedback.translationY = dp(10).toFloat(); feedback.alpha = 0f
+            feedback.animate().translationY(0f).alpha(1f).setDuration(200).start()
         }
         val answerText = if (q.type == QType.CARD) q.cardBack else item.choices[item.answerIndex]
         // Praise (v0.13.0): a correct answer is celebrated out loud, with the
@@ -1406,21 +1102,21 @@ class MainActivity : ComponentActivity() {
             correct -> "正解！ ${Praise.forCorrect(sStreak, store.totalAnswered)}"
             else -> "正解は「$answerText」"
         }
-        feedback.addView(label(headline, sizeBody,
-            if (correct) pal.correctText else pal.wrongText, bold = true))
+        feedback.addView(label(headline, 20f, look.accent))
         if (correct && xpGain > 0) {
-            val xpLabel = label("+${xpGain} ポイント", sizeBody, pal.goldText, bold = true)
-            feedback.addView(xpLabel)
+            val xpLabel = label("+${xpGain} ポイント", sizeBody, look.text)
+            feedback.addView(xpLabel, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             if (!reduceMotion()) {
                 xpLabel.scaleX = 0.6f; xpLabel.scaleY = 0.6f
                 xpLabel.animate().scaleX(1f).scaleY(1f).setDuration(240)
                     .setInterpolator(android.view.animation.OvershootInterpolator(2.5f)).start()
             }
         }
-        feedback.addView(label(q.explanation, sizeBody, pal.textMain, bodyLeading = true))
-        feedback.addView(label("場面：${q.scene}", sizeSmall, pal.feedbackSub))
+        feedback.addView(label(q.explanation, sizeBody, look.text, bodyLeading = true))
+        feedback.addView(label("場面：${q.scene}", sizeSmall, look.sub))
         val reference = QuestionSources.referenceFor(q)
-        if (!reference.isSource) feedback.addView(label("この解説は、資料とまだ突き合わせていません", sizeSmall, pal.feedbackSub))
+        if (!reference.isSource) feedback.addView(label("この解説は、資料とまだ突き合わせていません", sizeSmall, look.sub))
         val prefix = if (reference.isSource) "出典" else "関連資料"
         feedback.addView(secondaryButton("${prefix}を開く　${reference.title}") {
             try {
@@ -1428,7 +1124,7 @@ class MainActivity : ComponentActivity() {
             } catch (_: ActivityNotFoundException) {
                 Toast.makeText(this, "ブラウザが見つかりません", Toast.LENGTH_SHORT).show()
             }
-        }.apply { minHeight = dp(48) })
+        }.apply { textSize = sizeSmall }, matchWrap(10))
     }
 
     private fun goNext() {
@@ -1443,19 +1139,8 @@ class MainActivity : ComponentActivity() {
         if (sIndex < sItems.size) showQuestion() else showResult()
     }
 
-    // ---------- Result ----------
-    /** A result-screen act: a small heading over a vertical stack. */
-    private fun resultSection(heading: String): LinearLayout {
-        val sec = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(20), 0, 0)
-        }
-        sec.addView(label(heading, sizeSmall, grey, bold = true))
-        return sec
-    }
-
-    /** Fade-and-rise reveal for the result acts; instant when motion is reduced. */
+    // ---------- Result (E): one tooth per question ----------
+    /** Fade-and-rise reveal; instant when motion is reduced. */
     private fun stageReveal(v: View, delayMs: Long) {
         if (reduceMotion()) return
         v.alpha = 0f
@@ -1463,33 +1148,12 @@ class MainActivity : ComponentActivity() {
         v.animate().alpha(1f).translationY(0f).setStartDelay(delayMs).setDuration(320).start()
     }
 
-    private fun genreGrowthRow(cat: String, idx: Int, correct: Int, total: Int, g: SessionGrowth.GenreGrowth): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(5), 0, dp(5))
-        }
-        val accent = pal.categoryColors[idx % pal.categoryColors.size]
-        val dot = View(this).apply { background = circleDrawable(accent) }
-        row.addView(dot, LinearLayout.LayoutParams(dp(12), dp(12)))
-        val nameLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        nameLp.leftMargin = dp(10)
-        row.addView(label(cat.substringBefore("・"), sizeBody, pal.textMain, bold = true), nameLp)
-        row.addView(label("正解 $correct/$total", sizeSmall, grey))
-        fun pill(text: String, bg: Int, fg: Int) {
-            val p = label(text, sizeSmall, fg, bold = true).apply {
-                background = accentDrawable(dp(10).toFloat(), bg)
-                setPadding(dp(8), dp(2), dp(8), dp(2))
-            }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            lp.leftMargin = dp(8)
-            row.addView(p, lp)
-        }
-        if (g.gradDelta > 0) pill("卒業 +${g.gradDelta}", pal.yellow, pal.yellowText)
-        if (g.bookDelta > 0) pill("本 +${g.bookDelta}冊", pal.chipBg, pal.chipText)
-        row.contentDescription = "$cat。正解 $correct/$total。" +
-            (if (g.gradDelta > 0) "卒業が${g.gradDelta}問増えた。" else "") +
-            (if (g.bookDelta > 0) "本棚に本が${g.bookDelta}冊増えた。" else "")
+    private fun genreRow(cat: String, correct: Int, total: Int, graduated: Int): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(label(cat, sizeBody, look.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(label("${total}問中 ${correct}問 正解", sizeBody, look.text))
+        if (graduated > 0) row.addView(label("卒業 +$graduated", sizeBody, look.accent), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) })
         return row
     }
 
@@ -1505,65 +1169,55 @@ class MainActivity : ComponentActivity() {
             sCounted = true
             persistSession()
         }
+        enter(World.GATE)
+        selectTab(when (Look.worldForMode(sMode)) { World.FORTUNE -> 1; World.WHEEL -> 2; else -> 0 })
         val newLevel = currentLevel(store.xp)
         val startLevel = sStartLevel
         val leveledUp = newLevel > startLevel
         val skipped = sResults.count { it == '-' }
         val attempted = sItems.size - skipped
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(24), dp(20), dp(20))
+        val title = LevelSystem.titleForLevel(newLevel)
+
+        val hero = GateScene(this, sResults.concatToString())
+        val score = SpannableStringBuilder("${attempted}問中 ")
+        val from = score.length
+        score.append("$sCorrect")
+        score.setSpan(FaceSpan(type.numbers(World.GATE), 2.7f), from, score.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        score.append(" 問正解")
+        hero.lettering(score, 103f, 30f, 184f, 88f, 20f, type.words(World.GATE), hex("#FFF0B0"))
+
+        // The level, then how each genre in this set went.
+        val main = column(top = 14, bottom = 4)
+        val levelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        levelRow.addView(label(if (leveledUp) "レベルアップ！" else title, sizeHead, look.accent),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        levelRow.addView(label("Lv. $newLevel", 28f, look.text, number = true))
+        main.addView(levelRow)
+        val bar = LevelBar(bulbs = true)
+        bar.describeLevel(newLevel, approxQuestionsLeft(store.xp))
+        main.addView(bar.root, matchWrap(4))
+        main.addView(label("+${sXp} ポイント" + if (skipped > 0) "　スキップ ${skipped}問" else "", sizeSmall, look.sub), matchWrap(6))
+        if (leveledUp && title != LevelSystem.titleForLevel(startLevel))
+            main.addView(label("称号が「$title」になりました", sizeBody, look.accent))
+        // v0.18.0 (案5): every 10th level is a milestone of its own.
+        if (leveledUp && newLevel % 10 == 0)
+            main.addView(label("Lv. $newLevel 到達！ 大きな節目！", sizeBody, look.accent))
+        val afterGrads = currentGradsSnapshot()
+        Questions.categories.forEachIndexed { idx, cat ->
+            val answered = sItems.indices.filter { sItems[it].q.category == cat && sResults.getOrNull(it) != '-' }
+            if (answered.isEmpty()) return@forEachIndexed
+            main.addView(genreRow(cat, answered.count { sResults.getOrNull(it) == '1' }, answered.size,
+                afterGrads[idx] - sStartGrads.getOrElse(idx) { afterGrads[idx] }))
         }
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(24), dp(24), dp(20))
-            background = cardDrawable(dp(28).toFloat())
-        }
-        // ---- Act 1: the score (the celebration as it was) ----
-        val confetti = ConfettiView(this, seed = sStartXp + sCorrect * 31, count = Praise.confettiPieces(sCorrect))
-        val confettiLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
-        confettiLp.bottomMargin = dp(4)
-        panel.addView(confetti, confettiLp)
-        panel.addView(label("${attempted}問中 ${sCorrect}問 正解", sizeHead, navy, bold = true))
-        if (skipped > 0) panel.addView(label("スキップ ${skipped}問", sizeSmall, grey))
-        val starRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        for (i in 0 until attempted) {
-            val star = StarView(this, if (i < sCorrect) pal.yellow else pal.track, i < sCorrect)
-            val sLp = LinearLayout.LayoutParams(dp(30), dp(30))
-            sLp.leftMargin = dp(2); sLp.rightMargin = dp(2)
-            starRow.addView(star, sLp)
-            if (i < sCorrect && !reduceMotion()) {
-                star.scaleX = 0f; star.scaleY = 0f
-                star.animate().scaleX(1f).scaleY(1f).setStartDelay(i * 90L).setDuration(260)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(2.5f)).start()
-            }
-        }
-        val starLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        starLp.topMargin = dp(6); starLp.bottomMargin = dp(2)
-        panel.addView(starRow, starLp)
-        if (attempted > 0) panel.addView(label(Praise.resultLine(sCorrect, attempted), sizeBody, pal.goldText, bold = true))
+
+        val rest = column(top = 14, bottom = 20)
+        if (attempted > 0) rest.addView(label(Praise.resultLine(sCorrect, attempted), sizeBody, look.accent))
         // 応援の一言は、言葉ができたときだけ出す。「考え中」は出さない。
         // できなければ、上の褒め言葉だけが残る。
         if (attempted > 0) {
-            val aiBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(16), dp(10), dp(16), dp(10))
-            }
-            aiBox.addView(label("応援の一言", sizeSmall, pal.goldText, bold = true))
-            val aiBody = label(sAiComment ?: "", sizeBody, pal.textMain)
-            aiBody.gravity = Gravity.CENTER
-            aiBox.addView(aiBody)
-            val aiLp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            aiLp.topMargin = dp(8)
-            aiBox.visibility = if (sAiComment != null) View.VISIBLE else View.GONE
-            panel.addView(aiBox, aiLp)
+            val aiBody = label(sAiComment?.let { "「$it」" } ?: "", sizeBody, look.text)
+            aiBody.visibility = if (sAiComment != null) View.VISIBLE else View.GONE
+            rest.addView(aiBody)
             if (justFinished && sAiComment == null && !sAiRequested) {
                 sAiRequested = true
                 val bestGenre = Questions.categories.maxByOrNull { cat ->
@@ -1571,14 +1225,13 @@ class MainActivity : ComponentActivity() {
                 }?.takeIf { cat ->
                     sItems.indices.any { sItems[it].q.category == cat && sResults.getOrNull(it) == '1' }
                 }
-                val stats = SessionStats(sCorrect, attempted, bestGenre, newLevel,
-                    LevelSystem.titleForLevel(newLevel), leveledUp)
+                val stats = SessionStats(sCorrect, attempted, bestGenre, newLevel, title, leveledUp)
                 aiScope.launch {
                     val text = onDeviceAi.sessionComment(stats)
                     if (text != null && showingResult) {
                         sAiComment = text
-                        aiBody.text = text
-                        aiBox.visibility = View.VISIBLE
+                        aiBody.text = "「$text」"
+                        aiBody.visibility = View.VISIBLE
                     }
                 }
             }
@@ -1590,310 +1243,161 @@ class MainActivity : ComponentActivity() {
             Chime.levelUp(this)
         }
 
-        // ---- Act 2: how each genre in this set grew (v0.17.0) ----
-        val genreSection = resultSection("ジャンルの伸び")
-        val afterGrads = currentGradsSnapshot()
-        val totals = Questions.categories.map { cat -> Questions.all.count { it.category == cat } }
-        val growth = SessionGrowth.growth(sStartGrads, afterGrads, totals)
-        Questions.categories.forEachIndexed { idx, cat ->
-            val inGenre = sItems.indices.filter { sItems[it].q.category == cat }
-            if (inGenre.isEmpty()) return@forEachIndexed
-            val answeredInGenre = inGenre.filter { sResults.getOrNull(it) != '-' }
-            if (answeredInGenre.isEmpty()) return@forEachIndexed
-            val correctInGenre = answeredInGenre.count { sResults.getOrNull(it) == '1' }
-            val row = genreGrowthRow(cat, idx, correctInGenre, answeredInGenre.size,
-                growth.getOrElse(idx) { SessionGrowth.GenreGrowth(0, 0) })
-            genreSection.addView(row, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        panel.addView(genreSection, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        // ---- Act 3: the level (the level-up pill lives here now) ----
-        val levelSection = resultSection("レベル")
-        if (leveledUp) {
-            val pill = label("レベルアップ！ Lv. $newLevel ・ ${LevelSystem.titleForLevel(newLevel)}", sizeBody, pal.yellowText, bold = true).apply {
-                background = accentDrawable(dp(20).toFloat(), pal.yellow)
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-            }
-            levelSection.addView(pill)
-            if (!reduceMotion()) {
-                pill.scaleX = 0.7f; pill.scaleY = 0.7f; pill.alpha = 0f
-                pill.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(750).setDuration(320)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
-            }
-            if (LevelSystem.titleForLevel(newLevel) != LevelSystem.titleForLevel(startLevel)) {
-                val titleLine = label("称号が「${LevelSystem.titleForLevel(newLevel)}」に上がった！", sizeHead, pal.goldText, bold = true)
-                val tLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                tLp.topMargin = dp(10)
-                levelSection.addView(titleLine, tLp)
-            }
-            // v0.18.0 (案5): every 10th level is a milestone of its own, so
-            // the long stretches between titles never feel empty.
-            if (newLevel % 10 == 0) {
-                val ms = label("Lv. $newLevel 到達！大きな節目！", sizeBody, pal.goldText, bold = true)
-                val mLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                mLp.topMargin = dp(6)
-                levelSection.addView(ms, mLp)
-            }
-        }
-        levelSection.addView(label("+${sXp} ポイント", sizeBody, navy, bold = true))
-        if (!leveledUp) {
-            levelSection.addView(label("Lv. $newLevel ・ ${LevelSystem.titleForLevel(newLevel)}", sizeBody, navy, bold = true))
-        }
-        val bar = LevelBar()
-        bar.describeLevel(newLevel, approxQuestionsLeft(store.xp))
-        levelSection.addView(bar.root)
-        panel.addView(levelSection, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        // ---- Act 4: the owl — did it evolve? (v0.17.0) ----
-        val owlSection = resultSection("フクロウ")
-        val owlStageNow = OwlGrowth.stageForLevel(newLevel)
-        val owlStageStart = OwlGrowth.stageForLevel(startLevel)
-        val owlPath = store.evolutionPath
-        val evolved = owlStageNow > owlStageStart
-        val owlRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val owlView = MascotView(this, owlStageNow, owlPath, newLevel)
-        owlView.contentDescription = "フクロウ。現在の姿は${OwlGrowth.stageName(owlStageNow, owlPath)}"
-        owlRow.addView(owlView, LinearLayout.LayoutParams(dp(72), dp(80)))
-        val owlTexts = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, 0, 0)
-        }
-        val branchReady = OwlGrowth.canBranch(newLevel) && owlPath == OwlGrowth.PATH_NONE
+        // The owl — did it evolve? (v0.17.0)
+        val form = owlForm(newLevel)
+        val evolved = form.stage > OwlGrowth.stageForLevel(startLevel)
+        val owlRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val owlView = OwlPortrait(this, form)
+        owlView.contentDescription = "フクロウ。現在の姿は${OwlGrowth.stageName(form.stage, form.path)}"
+        owlRow.addView(owlView, LinearLayout.LayoutParams(dp(96), dp(96)))
+        val owlTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        val branchReady = OwlGrowth.canBranch(newLevel) && form.path == OwlGrowth.PATH_NONE
+        val stageName = OwlGrowth.stageName(form.stage, form.path)
         when {
             evolved -> {
-                owlTexts.addView(label("進化した！", sizeHead, pal.goldText, bold = true))
-                owlTexts.addView(label("${OwlGrowth.stageName(owlStageNow, owlPath)} になった", sizeBody, pal.textMain))
+                owlTexts.addView(label("進化した！", sizeHead, look.accent))
+                owlTexts.addView(label("$stageName になった", sizeBody, look.text))
                 if (!reduceMotion()) {
                     owlView.scaleX = 0.5f; owlView.scaleY = 0.5f
                     owlView.animate().scaleX(1f).scaleY(1f).setStartDelay(1250).setDuration(380)
                         .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
                 }
             }
-            branchReady -> {
-                owlTexts.addView(label("進化の方向を選べるよ", sizeBody, pal.textMain, bold = true))
-                owlTexts.addView(label("下の2つから選んでね", sizeSmall, grey))
-            }
+            branchReady -> owlTexts.addView(label("進化の方向を選べるよ", sizeBody, look.text))
             else -> {
-                owlTexts.addView(label("フクロウ：${OwlGrowth.stageName(owlStageNow, owlPath)}", sizeBody, pal.textMain, bold = true))
-                val nextOwl = OwlGrowth.nextStageLevel(newLevel)
-                owlTexts.addView(label(
-                    if (nextOwl != null) "Lv. $nextOwl で進化" else "最終形", sizeSmall, grey))
+                owlTexts.addView(label("フクロウ：$stageName", sizeBody, look.text))
+                val next = OwlGrowth.nextStageLevel(newLevel)
+                owlTexts.addView(label(if (next != null) "Lv. $next で進化" else "最終形", sizeSmall, look.sub))
             }
         }
-        // v0.18.0 (案5): crossing Lv.40 / Lv.50 in this set earns the owl a
-        // new accessory — say so here, where the owl is on stage.
-        if (OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel)) {
-            owlTexts.addView(label("新しい飾りがついた！", sizeSmall, pal.goldText, bold = true))
-        }
-        owlRow.addView(owlTexts)
-        owlSection.addView(owlRow)
-        if (branchReady) {
-            val options = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            listOf(
-                OwlGrowth.PATH_CUTE to "かわいく",
-                OwlGrowth.PATH_COOL to "かっこよく",
-            ).forEach { (pathOpt, name) ->
-                val opt = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    setPadding(dp(8), dp(10), dp(8), dp(10))
-                    background = cardDrawable(dp(16).toFloat())
-                    isClickable = true
-                    contentDescription = "$name 進化にする"
-                    setOnClickListener { store.evolutionPath = pathOpt; showResult() }
-                }
-                opt.addView(MascotView(this, maxOf(3, owlStageNow), pathOpt, newLevel), LinearLayout.LayoutParams(dp(56), dp(64)))
-                opt.addView(label(name, sizeBody, pal.textMain, bold = true))
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                if (pathOpt == OwlGrowth.PATH_CUTE) lp.rightMargin = dp(10)
-                options.addView(opt, lp)
-            }
-            val oLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            oLp.topMargin = dp(10)
-            owlSection.addView(options, oLp)
-        }
-        panel.addView(owlSection, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        val closing = label(
+        // v0.18.0 (案5): Lv.40 / Lv.50 earn the owl a new accessory.
+        if (OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel))
+            owlTexts.addView(label("新しい飾りがついた！", sizeSmall, look.accent))
+        owlRow.addView(owlTexts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        rest.addView(owlRow, matchWrap(12))
+        if (branchReady) rest.addView(evolutionOptions(form) { showResult() }, matchWrap(10))
+        rest.addView(label(
             when (sMode) {
                 1 -> "苦手の復習、おつかれさま"
                 2 -> "今日の復習、おつかれさま"
                 3 -> "ジャンルの挑戦、おつかれさま"
                 else -> "今日の分は完了。よくできました"
-            }, sizeBody, grey)
-        val closingLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        closingLp.topMargin = dp(20)
-        panel.addView(closing, closingLp)
-        col.addView(panel)
-        val home = primaryButton("ホームへ") { showScreen(0) }
-        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        outer.addView(ScrollView(this).apply { addView(col) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        val lp = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.leftMargin = dp(20); lp.rightMargin = dp(20); lp.topMargin = dp(8); lp.bottomMargin = dp(12)
-        outer.addView(home, lp)
-        setContent(outer)
+            }, sizeBody, look.sub), matchWrap(12))
 
-        // The acts arrive in order — score, genres, level, owl — and the
-        // level bar animates as its act lands (all instant if motion is off).
-        stageReveal(genreSection, 350)
-        stageReveal(levelSection, 750)
-        stageReveal(owlSection, 1150)
+        val page = HeroPage(this, hero, main, rest).apply { minHero = 0.55f }
+        val outer = column(side = 0)
+        outer.addView(ScrollView(this).apply { isFillViewport = true; addView(page) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        outer.addView(primaryButton("ホームへ") { showScreen(0) }, matchWrap(8).apply {
+            leftMargin = dp(20); rightMargin = dp(20); bottomMargin = dp(12)
+        })
+        setContent(outer) { hero.topInset = it }
+
+        // The teeth turn gold first, then the level moves.
         val startProgress = LevelSystem.progressInLevel(sStartXp, startLevel)
         val endProgress = LevelSystem.progressInLevel(store.xp, newLevel)
-        if (reduceMotion()) {
+        if (reduceMotion() || !justFinished) {
             bar.set(endProgress)
         } else {
-            panel.postDelayed({
+            hero.reveal()
+            val after = 350L + 240L * sItems.size
+            stageReveal(main, after)
+            stageReveal(rest, after + 300)
+            bar.set(startProgress)
+            bar.root.postDelayed({
                 if (leveledUp) {
                     bar.animate(startProgress, 100)
                     bar.root.postDelayed({ bar.set(endProgress) }, 480)
                 } else {
                     bar.animate(startProgress, endProgress)
                 }
-            }, 750L)
+            }, after + 200)
         }
     }
 
-    // ---------- Review ----------
-    private fun buildReview(): View {
+    // ---------- Review (F): the crystal ball knows what comes back today ----------
+    private fun showReview() {
+        enter(World.FORTUNE)
         val today = ProgressStore.today()
         val states = store.allStates()
         val reviews = reviewQueue(today, states)
         val due = reviews.questions
         val weak = Questions.pool.filter { q -> states[q.id]?.let { ReviewLogic.isWeak(it) } == true }
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-        }
-        col.addView(label("復習", sizeHead, navy, bold = true))
-        // Counts as pale-tint chips: the numbers get a solid accent point on this screen.
-        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun countChip(text: String): TextView = label(text, sizeBody, pal.chipText, bold = true).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat(); setColor(pal.chipBg)
-            }
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-        }
-        chipRow.addView(countChip("今日の復習 ${reviews.required.size}問"))
-        val weakChip = countChip("苦手 ${weak.size}問")
-        val wLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        wLp.leftMargin = dp(12)
-        chipRow.addView(weakChip, wLp)
-        val cLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        cLp.topMargin = dp(8); cLp.bottomMargin = dp(4)
-        col.addView(chipRow, cLp)
-        col.addView(label("間違えた問題は、少し間を置いてここに出ます。3回続けて正解すると卒業です。", sizeSmall, grey))
-        if (reviews.spotCheck != null) col.addView(label("覚えた問題が、今日は1問だけ戻っています", sizeSmall, grey))
+        val bigType = resources.configuration.fontScale > 1.3f
+
+        val hero = FortuneScene(this, owlForm(currentLevel()))
+        val glass = hex("#F4FFE0")
+        hero.lettering("今日の復習", 115f, 288f, 160f, 20f, 16f, type.words(World.FORTUNE), glass)
+        val n = SpannableStringBuilder("${due.size}")
+        n.setSpan(FaceSpan(type.numbers(World.FORTUNE), 2.7f), 0, n.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        n.append("問")
+        hero.lettering(n, 115f, 308f, 160f, 64f, 21f, type.words(World.FORTUNE), glass)
+
+        val main = column(top = 14, bottom = 8)
         if (due.isNotEmpty()) {
-            val b = primaryButton("今日の復習をはじめる（${minOf(due.size, 5)}問）") { requestSession(2) }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
-            lp.topMargin = dp(16)
-            col.addView(b, lp)
-        }
-        if (due.isEmpty() && weak.isEmpty()) {
-            col.addView(label("まだ出る問題はありません。\n今日の5問から始められます。", sizeBody, pal.textMain))
+            main.addView(primaryButton("今日の復習をはじめる（${minOf(due.size, 5)}問）") { requestSession(2) })
         } else if (weak.isEmpty()) {
-            col.addView(label("いま苦手な問題はありません", sizeBody, grey))
-        } else {
-            weak.take(5).forEach { q ->
-                col.addView(label("・${q.prompt}", sizeSmall, pal.textMain))
+            main.addView(label("まだ出る問題はありません。\n今日の5問から始められます。", sizeBody, look.text))
+        }
+        if (reviews.spotCheck != null) main.addView(label("覚えた問題が、今日は1問だけ戻っています", sizeSmall, look.sub), matchWrap(6))
+        main.addView(label("間違えた問題は、少し間を置いてここに出ます。3回続けて正解すると卒業です。", sizeSmall, look.sub), matchWrap(6))
+
+        val rest = column(top = 4, bottom = 20)
+        rest.addView(label("苦手 ${weak.size}問", 20f, look.text))
+        if (weak.isNotEmpty()) {
+            val cards = LinearLayout(this).apply {
+                orientation = if (bigType) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             }
+            weak.take(3).forEachIndexed { i, q ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(8), dp(12), dp(8), dp(10))
+                    background = solid(hex("#F0E0B6"), 6, look.accent, 3)
+                    if (!bigType) rotation = floatArrayOf(-2f, 1f, 2f)[i]
+                }
+                card.addView(EyeMark(this, Look.of(World.FORTUNE, dark, question = true)),
+                    LinearLayout.LayoutParams(dp(34), dp(20)))
+                card.addView(label(q.prompt, sizeSmall, look.bg).apply {
+                    gravity = Gravity.CENTER; maxLines = 4; ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                cards.addView(card, if (bigType) matchWrap(8) else LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = dp(12) })
+            }
+            rest.addView(cards, matchWrap(10))
             // Label reflects the actual session size (IR2-12).
-            val b = secondaryButton(if (weak.size >= 5) "苦手だけ5問" else "苦手だけ${weak.size}問") { requestSession(1) }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
-            lp.topMargin = dp(16)
-            col.addView(b, lp)
+            rest.addView(secondaryButton("苦手だけ${minOf(weak.size, 5)}問") { requestSession(1) }, matchWrap(18))
         }
-        return ScrollView(this).apply { addView(col) }
+        setPage(HeroPage(this, hero, main, rest).apply { minHero = if (bigType) 0.35f else 0.5f }, hero)
     }
 
-    // ---------- Categories ----------
-    private fun buildCategories(): View {
+    // ---------- Categories (H): one gondola per genre ----------
+    private fun showCategories() {
+        enter(World.WHEEL)
         val states = store.allStates()
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-        }
-        col.addView(label("カテゴリ", sizeHead, navy, bold = true))
-        col.addView(label("バーは、覚えた問題の割合です。", sizeSmall, grey))
-        Questions.categories.forEachIndexed { idx, cat ->
-            val qs = Questions.all.filter { it.category == cat }
-            val graduated = qs.count { q -> states[q.id]?.let { ReviewLogic.isGraduated(it) } == true }
-            val touched = qs.count { states[it.id] != null }
-            val accent = pal.categoryColors[idx % pal.categoryColors.size]
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                background = cardDrawable(dp(20).toFloat())
-            }
-            // Category unit icon: a filled colour circle with a drawn white
-            // pictogram (speech bubble / heart / glyph / sign / coin).
-            val chip = android.widget.ImageView(this).apply {
-                background = circleDrawable(accent)
-                setImageDrawable(CategoryIconDrawable(idx, accent))
-                setPadding(dp(9), dp(9), dp(9), dp(9))
-                contentDescription = cat
-            }
-            box.addView(chip, LinearLayout.LayoutParams(dp(48), dp(48)))
-            val inner = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), 0, 0, 0)
-            }
-            inner.addView(label(cat, sizeBody, navy, bold = true))
-            // Completion rate = graduated share (v0.6.0, user's request).
-            // UX3-01: the bar is the one expression of the rate; the counts
-            // below carry the exact numbers. (The big % numeral was removed.)
-            val rate = if (qs.isEmpty()) 0 else graduated * 100 / qs.size
-            val mini = LevelBar(accent, accent)
-            mini.describe("$cat。コンプリート率 ${rate}パーセント。卒業 ${graduated}問 / 全 ${qs.size}問。解いた ${touched}問")
-            mini.set(rate)
-            inner.addView(mini.root)
-            inner.addView(label("卒業 ${graduated}/${qs.size}問 ・ 解いた ${touched}問", sizeSmall, grey))
-            box.addView(inner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            // Right side: just the "挑戦" pill (UX3-01 removed the big %).
-            // The whole box is the tap target for the genre challenge.
-            val right = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(10), 0, 0, 0)
-            }
-            val goPill = label("挑戦", sizeSmall, Color.WHITE, bold = true).apply {
-                background = accentDrawable(dp(12).toFloat(), pal.green)
-                setPadding(dp(12), dp(4), dp(12), dp(4))
-            }
-            val goLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            right.addView(goPill, goLp)
-            box.addView(right)
-            box.isClickable = true
-            box.contentDescription = "$cat に挑戦。コンプリート率 ${rate}パーセント"
-            box.setOnClickListener { requestSession(3, cat) }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = dp(12)
-            col.addView(box, lp)
-        }
-        // Minimal pass (v0.16.0): the lifetime-stats footer retired — it
-        // was a standing statistic unrelated to this tab's job (picking a
-        // genre); overall progress lives on Home (level + bookshelf).
-        return ScrollView(this).apply { addView(col) }
+        val byGenre = Questions.categories.map { cat -> Questions.all.filter { it.category == cat } }
+        val start = primaryButton("このジャンルに挑戦") { requestSession(3, Questions.categories[pickedGenre]) }
+        fun name(i: Int) { start.contentDescription = "${Questions.categories[i]} に挑戦" }
+        name(pickedGenre)
+        val hero = WheelScene(this, Questions.categories,
+            solved = byGenre.map { qs -> qs.count { q -> states[q.id]?.let(ReviewLogic::isGraduated) == true } },
+            totals = byGenre.map { it.size },
+            lit = byGenre.map { qs -> qs.any { states[it.id] != null } },
+            selected = pickedGenre, words = type.words(World.WHEEL), numbers = type.numbers(World.WHEEL),
+        ) { pickedGenre = it; name(it) }
+        hero.lettering("カテゴリ", 20f, 16f, 110f, 34f, 24f, type.words(World.WHEEL), look.text)
+        val main = column(top = 20, bottom = 20)
+        main.addView(start, matchWrap())
+        setPage(HeroPage(this, hero, main, null).apply { minHero = 0.6f }, hero)
     }
 
-    private fun label(text: String, sizeSp: Float, color: Int, bold: Boolean = false, bodyLeading: Boolean = false): TextView =
+    private fun label(text: String, sizeSp: Float, color: Int, bodyLeading: Boolean = false, number: Boolean = false): TextView =
         TextView(this).apply {
             this.text = text
             textSize = sizeSp
             setTextColor(color)
-            if (bold) typeface = Typeface.DEFAULT_BOLD
-            if (bodyLeading) setLineSpacing(0f, 1.6f)
-            setPadding(0, dp(4), 0, dp(4))
+            typeface = if (number) type.numbers(look.world) else type.words(look.world)
+            if (bodyLeading) setLineSpacing(0f, 1.35f)
+            setPadding(0, dp(3), 0, dp(3))
         }
 }

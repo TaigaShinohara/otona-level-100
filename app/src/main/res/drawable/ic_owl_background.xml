@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#22355E" />
-</shape>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#8DB9A0" android:pathData="M0 0h108v108H0z" />
+    <path android:fillColor="#A9CBAE" android:pathData="M54 54L144.0 54.0 142.3 71.6zM54 54L137.1 88.4 128.8 104.0zM54 54L117.6 117.6 104.0 128.8zM54 54L88.4 137.1 71.6 142.3zM54 54L54.0 144.0 36.4 142.3zM54 54L19.6 137.1 4.0 128.8zM54 54L-9.6 117.6 -20.8 104.0zM54 54L-29.1 88.4 -34.3 71.6zM54 54L-36.0 54.0 -34.3 36.4zM54 54L-29.1 19.6 -20.8 4.0zM54 54L-9.6 -9.6 4.0 -20.8zM54 54L19.6 -29.1 36.4 -34.3zM54 54L54.0 -36.0 71.6 -34.3zM54 54L88.4 -29.1 104.0 -20.8zM54 54L117.6 -9.6 128.8 4.0zM54 54L137.1 19.6 142.3 36.4z" />
+</vector>
