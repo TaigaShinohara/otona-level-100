@@ -3,13 +3,17 @@ package com.taigashinohara.otonalevel100
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.view.View
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
@@ -33,19 +37,20 @@ private val PURPLE = Color.rgb(0xA5, 0x60, 0xF5)
 private val INK = Color.rgb(0x3C, 0x3C, 0x3C)
 
 private val WOOD = Color.rgb(0x92, 0x6C, 0x42)
-private val WOOD_DARK = Color.rgb(0x74, 0x54, 0x30)
+private val WOOD_LIGHT = Color.rgb(0xA8, 0x7E, 0x50)
+private val WOOD_DARK = Color.rgb(0x69, 0x4A, 0x2A)
+private val WOOD_DEEP = Color.rgb(0x4E, 0x36, 0x1E)
 private val GHOST = Color.rgb(0xC9, 0xCF, 0xD8)
 
 /**
- * The owl's bookshelf scene (v0.16.0, replaces the ShelfView rows): the
- * shelf is the character's background AND the progress display at once —
- * five shelves (one per category) inside a wooden frame, drawn behind the
- * owl in the home panel. Books fill with each category's graduation ratio;
- * a completed category's last book turns gold. Craft details: varied book
- * heights/widths (deterministic per slot), a spine highlight stripe and a
- * top band on every filled book, one leaning book at the end of a partial
- * run, recessed ghost silhouettes for empty slots, boards with a top
- * highlight and a drop shadow, and side posts so it reads as one unit.
+ * The owl's study bookshelf scene: a 3-shelf wooden bookcase inside the
+ * Midnight + Gold home panel. Earned books stack left-to-right as tall
+ * hardcover spines in harmonized leather/cloth hues derived from each genre's
+ * accent color (completed genres earn a gold-foiled spine), supported by brass
+ * bookends. Cozy study props (a warm brass desk lamp on the top-right and a
+ * small potted plant when space permits) keep the study inviting even at zero
+ * books, while the bottom-right alcove is reserved for the owl with a grounded
+ * contact shadow so no earned book is ever hidden behind the mascot.
  */
 class ShelfSceneView(
     context: Context,
@@ -56,23 +61,253 @@ class ShelfSceneView(
 ) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gold = Color.rgb(0xC9, 0xA8, 0x6A)
+    private val goldLight = Color.rgb(0xEC, 0xDA, 0xAC)
+    private val goldDark = Color.rgb(0x8A, 0x6B, 0x32)
+    private val hsvBuf = FloatArray(3)
 
-    private fun drawBook(canvas: Canvas, rect: RectF, color: Int, goldBook: Boolean) {
+    private data class Spine(val genre: Int, val color: Int, val isGold: Boolean, val seed: Int)
+
+    /** Harmonize a vivid genre accent into a rich leather/linen bookbinding tone. */
+    private fun bindColor(raw: Int): Int {
+        Color.colorToHSV(raw, hsvBuf)
+        hsvBuf[1] = min(hsvBuf[1], 0.56f)
+        hsvBuf[2] = hsvBuf[2].coerceIn(0.42f, 0.72f)
+        return Color.HSVToColor(hsvBuf)
+    }
+
+    /** Build the list of spines to display across the 3 shelves. */
+    private fun buildSpines(maxCapacity: Int): List<Spine> {
+        if (booksPerGenre.isEmpty() || maxCapacity <= 0) return emptyList()
+        val totalEarned = booksPerGenre.sum()
+        if (totalEarned <= 0) return emptyList()
+
+        val counts = IntArray(booksPerGenre.size)
+        if (totalEarned <= maxCapacity) {
+            for (g in booksPerGenre.indices) counts[g] = booksPerGenre[g].coerceAtLeast(0)
+        } else {
+            // Proportional compression: guarantee at least 1 spine for every genre with >= 1 book.
+            var assigned = 0
+            for (g in booksPerGenre.indices) {
+                val b = booksPerGenre[g]
+                if (b > 0) {
+                    val scaled = max(1, (b * maxCapacity) / totalEarned)
+                    counts[g] = scaled
+                    assigned += scaled
+                }
+            }
+            // Trim excess from the largest genres if rounding pushed us over capacity.
+            while (assigned > maxCapacity) {
+                var maxIdx = -1
+                var maxVal = 1
+                for (g in counts.indices) {
+                    if (counts[g] > maxVal) {
+                        maxVal = counts[g]
+                        maxIdx = g
+                    }
+                }
+                if (maxIdx < 0) break
+                counts[maxIdx]--
+                assigned--
+            }
+            // Fill any remaining slots up to maxCapacity from genres with the most earned books.
+            while (assigned < maxCapacity) {
+                var bestIdx = -1
+                var bestRem = -1f
+                for (g in counts.indices) {
+                    val b = booksPerGenre[g]
+                    if (b > 0 && counts[g] < b) {
+                        val rem = b.toFloat() / (counts[g] + 1)
+                        if (rem > bestRem) {
+                            bestRem = rem
+                            bestIdx = g
+                        }
+                    }
+                }
+                if (bestIdx < 0) break
+                counts[bestIdx]++
+                assigned++
+            }
+        }
+
+        val result = ArrayList<Spine>(min(totalEarned, maxCapacity))
+        for (g in counts.indices) {
+            val c = counts[g]
+            if (c <= 0) continue
+            val rawColor = if (colorsPerGenre.isNotEmpty()) colorsPerGenre[g % colorsPerGenre.size] else GREEN
+            val boundColor = bindColor(rawColor)
+            val complete = g < completePerGenre.size && completePerGenre[g]
+            for (i in 0 until c) {
+                val isGoldBook = complete && i == c - 1
+                result.add(Spine(g, if (isGoldBook) gold else boundColor, isGoldBook, g * 37 + i * 17 + 5))
+            }
+        }
+        return result
+    }
+
+    private fun drawBookSpine(canvas: Canvas, rect: RectF, spine: Spine, density: Float) {
+        val r = min(2.2f * density, rect.width() * 0.22f)
+        val w = rect.width()
+        val h = rect.height()
+
+        // Drop shadow to the right of the spine so neighbouring books separate cleanly.
         p.style = Paint.Style.FILL
-        p.color = color
-        val r = rect.width() * 0.18f
+        p.shader = null
+        p.color = Color.argb(56, 0, 0, 0)
+        canvas.drawRoundRect(
+            RectF(rect.left + 1.2f * density, rect.top + 0.8f * density, rect.right + 1.4f * density, rect.bottom),
+            r, r, p
+        )
+
+        // Main spine body
+        p.color = spine.color
         canvas.drawRoundRect(rect, r, r, p)
-        // Spine highlight stripe (left) — the light catching the spine edge.
-        p.color = Color.argb(52, 255, 255, 255)
-        canvas.drawRect(rect.left + rect.width() * 0.14f, rect.top + rect.height() * 0.05f,
-            rect.left + rect.width() * 0.26f, rect.bottom - rect.height() * 0.05f, p)
-        // Band near the top of the spine.
-        p.color = if (goldBook) Color.argb(130, 255, 255, 255) else Color.argb(64, 0, 0, 0)
-        canvas.drawRect(rect.left + rect.width() * 0.08f, rect.top + rect.height() * 0.16f,
-            rect.right - rect.width() * 0.08f, rect.top + rect.height() * 0.24f, p)
-        // Bottom shade so the book sits into the shelf.
-        p.color = Color.argb(34, 0, 0, 0)
-        canvas.drawRect(rect.left, rect.bottom - rect.height() * 0.12f, rect.right, rect.bottom, p)
+
+        // Subtle cylindrical shading: left edge highlight + right edge depth shadow.
+        p.color = if (spine.isGold) Color.argb(95, 255, 250, 225) else Color.argb(48, 255, 255, 255)
+        canvas.drawRect(
+            rect.left + w * 0.10f, rect.top + r * 0.6f,
+            rect.left + w * 0.25f, rect.bottom - r * 0.6f, p
+        )
+        p.color = Color.argb(52, 0, 0, 0)
+        canvas.drawRect(
+            rect.right - w * 0.18f, rect.top + r * 0.4f,
+            rect.right, rect.bottom, p
+        )
+
+        // Embossed gold / blind-tooled decorative bands (varied deterministically).
+        val trimColor = if (spine.isGold) goldDark else Color.argb(155, 0xE6, 0xCE, 0x94)
+        val dimBand = if (spine.isGold) goldLight else Color.argb(65, 0, 0, 0)
+        val padX = w * 0.10f
+        when (spine.seed % 4) {
+            0 -> { // Classic twin bands top & bottom
+                p.color = trimColor
+                canvas.drawRect(rect.left + padX, rect.top + h * 0.14f, rect.right - padX, rect.top + h * 0.19f, p)
+                canvas.drawRect(rect.left + padX, rect.top + h * 0.23f, rect.right - padX, rect.top + h * 0.26f, p)
+                canvas.drawRect(rect.left + padX, rect.bottom - h * 0.20f, rect.right - padX, rect.bottom - h * 0.15f, p)
+            }
+            1 -> { // Wide top label plate + bottom rule
+                p.color = dimBand
+                canvas.drawRect(rect.left + padX, rect.top + h * 0.16f, rect.right - padX, rect.top + h * 0.34f, p)
+                p.color = trimColor
+                canvas.drawRect(rect.left + padX, rect.top + h * 0.16f, rect.right - padX, rect.top + h * 0.19f, p)
+                canvas.drawRect(rect.left + padX, rect.top + h * 0.31f, rect.right - padX, rect.top + h * 0.34f, p)
+            }
+            2 -> { // Raised-cord ribs
+                p.color = trimColor
+                for (f in floatArrayOf(0.15f, 0.23f, 0.77f, 0.85f)) {
+                    canvas.drawRect(rect.left + padX, rect.top + h * f, rect.right - padX, rect.top + h * (f + 0.035f), p)
+                }
+            }
+            else -> { // Minimal spine with central emblem dot
+                p.color = trimColor
+                canvas.drawRect(rect.left + padX, rect.top + h * 0.12f, rect.right - padX, rect.top + h * 0.16f, p)
+                canvas.drawCircle(rect.centerX(), rect.top + h * 0.44f, min(w * 0.20f, 2.2f * density), p)
+                canvas.drawRect(rect.left + padX, rect.bottom - h * 0.16f, rect.right - padX, rect.bottom - h * 0.12f, p)
+            }
+        }
+
+        // Bottom shelf-contact occlusion
+        p.color = Color.argb(46, 0, 0, 0)
+        canvas.drawRect(rect.left, rect.bottom - h * 0.10f, rect.right, rect.bottom, p)
+    }
+
+    /** Small brass L-shaped bookend supporting the end of a partial row of books. */
+    private fun drawBookend(canvas: Canvas, x: Float, boardTop: Float, density: Float) {
+        p.style = Paint.Style.FILL
+        p.shader = null
+        val uprightW = 2.6f * density
+        val uprightH = 18f * density
+        val footW = 8.5f * density
+        val footH = 2.4f * density
+        p.color = goldDark
+        canvas.drawRoundRect(RectF(x, boardTop - uprightH, x + uprightW, boardTop), 1f * density, 1f * density, p)
+        canvas.drawRoundRect(RectF(x, boardTop - footH, x + footW, boardTop), 1f * density, 1f * density, p)
+        p.color = gold
+        canvas.drawRect(x + 0.5f * density, boardTop - uprightH + 1f * density, x + uprightW - 0.6f * density, boardTop - footH, p)
+        p.color = goldLight
+        canvas.drawCircle(x + uprightW * 0.5f, boardTop - uprightH + 3.5f * density, 1.0f * density, p)
+    }
+
+    /** Cozy brass study lamp on the top-right shelf casting a warm amber glow. */
+    private fun drawStudyLamp(canvas: Canvas, cx: Float, boardTop: Float, density: Float) {
+        val glowR = 34f * density
+        val glowCy = boardTop - 22f * density
+        p.style = Paint.Style.FILL
+        p.shader = RadialGradient(
+            cx, glowCy, glowR,
+            intArrayOf(Color.argb(82, 0xFF, 0xD2, 0x7A), Color.argb(28, 0xFF, 0xB8, 0x4D), Color.argb(0, 0xFF, 0xB8, 0x4D)),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, glowCy, glowR, p)
+        p.shader = null
+
+        // Ground shadow
+        p.color = Color.argb(65, 0, 0, 0)
+        canvas.drawOval(RectF(cx - 9f * density, boardTop - 1.5f * density, cx + 9f * density, boardTop + 1.5f * density), p)
+
+        // Brass base + stem
+        p.color = goldDark
+        canvas.drawRoundRect(RectF(cx - 8f * density, boardTop - 3.5f * density, cx + 8f * density, boardTop), 2f * density, 2f * density, p)
+        p.color = gold
+        canvas.drawRect(cx - 1.4f * density, boardTop - 21f * density, cx + 1.4f * density, boardTop - 3.5f * density, p)
+
+        // Warm glowing bulb peek under shade
+        p.color = Color.rgb(0xFF, 0xE8, 0xA8)
+        canvas.drawOval(RectF(cx - 5f * density, boardTop - 22f * density, cx + 5f * density, boardTop - 17.5f * density), p)
+
+        // Tapered lampshade (warm brass tone)
+        val shade = Path().apply {
+            moveTo(cx - 6.5f * density, boardTop - 31f * density)
+            lineTo(cx + 6.5f * density, boardTop - 31f * density)
+            lineTo(cx + 11f * density, boardTop - 20f * density)
+            lineTo(cx - 11f * density, boardTop - 20f * density)
+            close()
+        }
+        p.color = gold
+        canvas.drawPath(shade, p)
+        // Shade top highlight & bottom trim
+        p.color = goldLight
+        canvas.drawRect(cx - 6.5f * density, boardTop - 31.5f * density, cx + 6.5f * density, boardTop - 29.8f * density, p)
+        p.color = goldDark
+        canvas.drawRect(cx - 11f * density, boardTop - 21.4f * density, cx + 11f * density, boardTop - 19.8f * density, p)
+    }
+
+    /** Small potted plant sitting quietly on the middle shelf when room permits. */
+    private fun drawPottedPlant(canvas: Canvas, cx: Float, boardTop: Float, density: Float) {
+        p.style = Paint.Style.FILL
+        p.shader = null
+        // Contact shadow
+        p.color = Color.argb(60, 0, 0, 0)
+        canvas.drawOval(RectF(cx - 8f * density, boardTop - 1.2f * density, cx + 8f * density, boardTop + 1.4f * density), p)
+
+        // Leaves (sage green)
+        p.color = Color.rgb(0x4E, 0x8C, 0x62)
+        canvas.save()
+        canvas.rotate(-24f, cx - 1f * density, boardTop - 13f * density)
+        canvas.drawOval(RectF(cx - 6f * density, boardTop - 24f * density, cx + 1f * density, boardTop - 11f * density), p)
+        canvas.restore()
+
+        canvas.save()
+        canvas.rotate(24f, cx + 1f * density, boardTop - 13f * density)
+        canvas.drawOval(RectF(cx - 1f * density, boardTop - 24f * density, cx + 6f * density, boardTop - 11f * density), p)
+        canvas.restore()
+
+        p.color = Color.rgb(0x64, 0xA8, 0x76)
+        canvas.drawOval(RectF(cx - 3.2f * density, boardTop - 27f * density, cx + 3.2f * density, boardTop - 12f * density), p)
+
+        // Terracotta pot
+        val pot = Path().apply {
+            moveTo(cx - 6.8f * density, boardTop - 12f * density)
+            lineTo(cx + 6.8f * density, boardTop - 12f * density)
+            lineTo(cx + 5.0f * density, boardTop)
+            lineTo(cx - 5.0f * density, boardTop)
+            close()
+        }
+        p.color = Color.rgb(0xB8, 0x6B, 0x4B)
+        canvas.drawPath(pot, p)
+        p.color = Color.rgb(0xCE, 0x7E, 0x5B)
+        canvas.drawRoundRect(RectF(cx - 7.6f * density, boardTop - 14f * density, cx + 7.6f * density, boardTop - 11f * density), 1.5f * density, 1.5f * density, p)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -81,70 +316,193 @@ class ShelfSceneView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val density = resources.displayMetrics.density
-        val postW = 6f * density
-        val rows = booksPerGenre.size
-        val rowH = h / rows
-        val boardT = maxOf(4f * density, rowH * 0.15f)
+
+        val postW = 7.5f * density
+        val corniceH = 9f * density
+        val plinthH = 7f * density
         val innerL = postW
         val innerR = w - postW
-        val slotW = (innerR - innerL) / Bookshelf.BOOKS_PER_SHELF
+        val innerW = (innerR - innerL).coerceAtLeast(1f)
+        val innerTop = corniceH
+        val innerBottom = h - plinthH
+        val innerH = (innerBottom - innerTop).coerceAtLeast(1f)
 
-        for (g in 0 until rows) {
-            val rowBottom = rowH * (g + 1)
-            val boardTop = rowBottom - boardT
-            val bookZoneH = boardTop - rowH * g - 2f * density
-            val books = booksPerGenre[g]
-            val complete = completePerGenre[g]
-            for (i in 0 until Bookshelf.BOOKS_PER_SHELF) {
-                val cx = innerL + slotW * i + slotW / 2f
-                val varH = ((g * 31 + i * 17) % 10) / 10f
-                val varW = ((g * 13 + i * 29) % 10) / 10f
-                val bookH = bookZoneH * (0.82f + 0.18f * varH)
-                val bookW = slotW * (0.58f + 0.12f * varW)
-                val rect = RectF(cx - bookW / 2f, boardTop - bookH, cx + bookW / 2f, boardTop + boardT * 0.3f)
-                if (i < books) {
-                    val isGold = complete && i == books - 1
-                    val leans = i == books - 1 && books in 1..8
-                    if (leans) {
-                        canvas.save()
-                        canvas.rotate(-8f, rect.left, boardTop)
-                        drawBook(canvas, rect, if (isGold) gold else colorsPerGenre[g], isGold)
-                        canvas.restore()
-                    } else {
-                        drawBook(canvas, rect, if (isGold) gold else colorsPerGenre[g], isGold)
-                    }
-                } else {
-                    // Empty slot: a soft silhouette. The panel is midnight
-                    // in both themes, so the treatment is always light-based:
-                    // a faint fill plus a slightly stronger rim — visible as
-                    // "room to grow" without the old white-capsule loudness.
-                    p.style = Paint.Style.FILL
-                    p.color = Color.argb(16, 255, 255, 255)
-                    canvas.drawRoundRect(rect, rect.width() * 0.18f, rect.width() * 0.18f, p)
-                    p.style = Paint.Style.STROKE
-                    p.strokeWidth = 1.2f * density
-                    p.color = Color.argb(52, 255, 255, 255)
-                    canvas.drawRoundRect(rect, rect.width() * 0.18f, rect.width() * 0.18f, p)
-                    p.style = Paint.Style.FILL
-                }
-            }
-            // Board: shadow first, then the board, then its top highlight.
-            p.color = Color.argb(70, 0, 0, 0)
-            canvas.drawRect(innerL - 2f, rowBottom - 1f, innerR + 2f, rowBottom + 2.5f * density, p)
-            p.color = WOOD
-            canvas.drawRect(innerL - 2f, boardTop, innerR + 2f, rowBottom, p)
-            p.color = Color.argb(56, 255, 255, 255)
-            canvas.drawRect(innerL - 2f, boardTop, innerR + 2f, boardTop + 1.2f * density, p)
-            p.color = WOOD_DARK
-            canvas.drawRect(innerL - 2f, rowBottom - boardT * 0.3f, innerR + 2f, rowBottom, p)
+        val shelfCount = 3
+        val rowH = innerH / shelfCount
+        val boardT = 6f * density
+
+        // 1. Recessed bookcase backplate (deep midnight study wood)
+        p.style = Paint.Style.FILL
+        p.shader = LinearGradient(
+            0f, innerTop, 0f, innerBottom,
+            if (dark) Color.rgb(0x0E, 0x18, 0x2C) else Color.rgb(0x14, 0x22, 0x3D),
+            if (dark) Color.rgb(0x09, 0x10, 0x1F) else Color.rgb(0x0F, 0x1A, 0x30),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(innerL, innerTop, innerR, innerBottom, p)
+        p.shader = null
+
+        // Subtle vertical back-panel wood plank seams
+        val plankCount = 5
+        val plankW = innerW / plankCount
+        for (i in 1 until plankCount) {
+            val px = innerL + plankW * i
+            p.color = Color.argb(38, 0, 0, 0)
+            canvas.drawRect(px, innerTop, px + 1f * density, innerBottom, p)
+            p.color = Color.argb(12, 255, 255, 255)
+            canvas.drawRect(px + 1f * density, innerTop, px + 1.8f * density, innerBottom, p)
         }
-        // Side posts: the frame that makes five boards one bookshelf.
+
+        // 2. Plan shelf widths & reserves (top-right lamp, bottom-right owl alcove)
+        val sidePad = 6f * density
+        val lampReserve = 32f * density
+        val owlReserve = 82f * density
+        val shelfUsable = floatArrayOf(
+            (innerW - sidePad * 2f - lampReserve).coerceAtLeast(0f),
+            (innerW - sidePad * 2f).coerceAtLeast(0f),
+            (innerW - sidePad * 2f - owlReserve).coerceAtLeast(0f)
+        )
+        val avgSlotW = 10.9f * density
+        val shelfCaps = IntArray(shelfCount) { s -> (shelfUsable[s] / avgSlotW).toInt().coerceAtLeast(0) }
+        val totalCap = shelfCaps.sum()
+        val spines = buildSpines(totalCap)
+
+        // 3. Draw each shelf cavity: inner shadow, ambient props, books, and bevelled board
+        var spineCursor = 0
+        for (s in 0 until shelfCount) {
+            val rowTop = innerTop + rowH * s
+            val rowBottom = innerTop + rowH * (s + 1)
+            val boardTop = rowBottom - boardT
+            val bookMaxH = (boardTop - rowTop - 7f * density).coerceAtLeast(8f * density)
+
+            // Recessed top shadow inside each shelf cavity
+            p.shader = LinearGradient(
+                0f, rowTop, 0f, rowTop + 9f * density,
+                Color.argb(95, 0, 0, 0), Color.argb(0, 0, 0, 0),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(innerL, rowTop, innerR, rowTop + 9f * density, p)
+            p.shader = null
+
+            // Ambient warm glow behind the owl in the bottom-right alcove
+            if (s == 2) {
+                val owlCx = w - 14f * density - 31f * density
+                val glowCy = boardTop - 26f * density
+                p.shader = RadialGradient(
+                    owlCx, glowCy, 38f * density,
+                    intArrayOf(Color.argb(46, 0xC9, 0xA8, 0x6A), Color.argb(0, 0xC9, 0xA8, 0x6A)),
+                    null, Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(owlCx, glowCy, 38f * density, p)
+                p.shader = null
+            }
+
+            // Top-right brass study lamp on shelf 0
+            if (s == 0 && innerW > lampReserve + 20f * density) {
+                drawStudyLamp(canvas, innerR - lampReserve * 0.52f, boardTop, density)
+            }
+
+            // Lay out spines left-to-right on this shelf
+            val maxX = innerL + sidePad + shelfUsable[s]
+            var curX = innerL + sidePad
+            var placedOnShelf = 0
+            val shelfLimit = shelfCaps[s]
+            while (spineCursor < spines.size && placedOnShelf < shelfLimit) {
+                val sp = spines[spineCursor]
+                val varW = ((sp.seed * 13) % 10) / 10f
+                val varH = ((sp.seed * 29) % 10) / 10f
+                val bookW = (8.8f + 3.2f * varW) * density
+                val bookH = bookMaxH * (0.76f + 0.24f * varH)
+                val gap = 1.2f * density
+                if (curX + bookW > maxX + 1f * density) break
+
+                val isLastOverall = spineCursor == spines.size - 1
+                val leanOffset = bookH * 0.155f
+                val spaceAfterLean = maxX - (curX + leanOffset + bookW)
+
+                if (isLastOverall && placedOnShelf >= 1 && spaceAfterLean >= 14f * density) {
+                    // Place the trailing book so its top-left rests cleanly against the previous
+                    // upright spine with zero overlap, and its base is held by the brass bookend.
+                    val leanLeft = curX + leanOffset
+                    val rect = RectF(leanLeft, boardTop - bookH, leanLeft + bookW, boardTop + 0.8f * density)
+                    canvas.save()
+                    canvas.rotate(-9f, rect.left, boardTop)
+                    drawBookSpine(canvas, rect, sp, density)
+                    canvas.restore()
+                    curX = rect.right + 1.0f * density
+                } else {
+                    val rect = RectF(curX, boardTop - bookH, curX + bookW, boardTop + 0.8f * density)
+                    drawBookSpine(canvas, rect, sp, density)
+                    curX += bookW + gap
+                }
+                spineCursor++
+                placedOnShelf++
+            }
+
+            // Add a brass bookend only on genuinely partial shelves with breathing room
+            if (placedOnShelf > 0 && curX + 16f * density <= maxX) {
+                drawBookend(canvas, curX + 0.5f * density, boardTop, density)
+            }
+
+            // Potted plant on the middle shelf right corner when books haven't reached it
+            if (s == 1 && curX + 30f * density <= innerR - sidePad) {
+                drawPottedPlant(canvas, innerR - sidePad - 13f * density, boardTop, density)
+            }
+
+            // Wooden shelf board (cast shadow, bevelled body, top catchlight, bottom lip)
+            p.shader = null
+            p.color = Color.argb(85, 0, 0, 0)
+            canvas.drawRect(innerL, rowBottom - 0.5f * density, innerR, rowBottom + 3.5f * density, p)
+
+            p.shader = LinearGradient(
+                0f, boardTop, 0f, rowBottom,
+                WOOD_LIGHT, WOOD_DARK, Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(innerL - 1f, boardTop, innerR + 1f, rowBottom, p)
+            p.shader = null
+
+            p.color = Color.argb(74, 255, 240, 214)
+            canvas.drawRect(innerL, boardTop, innerR, boardTop + 1.3f * density, p)
+            p.color = WOOD_DEEP
+            canvas.drawRect(innerL, rowBottom - 1.5f * density, innerR, rowBottom, p)
+
+            // Grounded contact shadow directly on the bottom wood shelf under the owl
+            if (s == 2) {
+                val owlCx = w - 14f * density - 31f * density
+                p.color = Color.argb(95, 0, 0, 0)
+                canvas.drawOval(
+                    RectF(owlCx - 20f * density, boardTop - 1.6f * density, owlCx + 20f * density, boardTop + 2.0f * density),
+                    p
+                )
+            }
+        }
+
+        // 4. Outer bookcase frame: side posts, bottom plinth, and top cornice
+        p.shader = null
+        // Side posts
         p.color = WOOD_DARK
-        canvas.drawRect(0f, 0f, postW, h, p)
-        canvas.drawRect(w - postW, 0f, w, h, p)
-        p.color = Color.argb(44, 255, 255, 255)
-        canvas.drawRect(postW - 1.2f * density, 0f, postW, h, p)
-        canvas.drawRect(w - postW, 0f, w - postW + 1.2f * density, h, p)
+        canvas.drawRect(0f, corniceH, postW, h, p)
+        canvas.drawRect(w - postW, corniceH, w, h, p)
+        p.color = WOOD
+        canvas.drawRect(1.2f * density, corniceH, postW - 1.8f * density, h, p)
+        canvas.drawRect(w - postW + 1.8f * density, corniceH, w - 1.2f * density, h, p)
+        p.color = Color.argb(52, 255, 240, 214)
+        canvas.drawRect(postW - 1.2f * density, corniceH, postW, h - plinthH, p)
+        canvas.drawRect(w - postW, corniceH, w - postW + 1.2f * density, h - plinthH, p)
+
+        // Bottom plinth
+        p.color = WOOD_DEEP
+        canvas.drawRect(0f, innerBottom, w, h, p)
+        p.color = Color.argb(38, 255, 240, 214)
+        canvas.drawRect(postW, innerBottom, w - postW, innerBottom + 1f * density, p)
+
+        // Top cornice (crown molding)
+        p.color = WOOD
+        canvas.drawRoundRect(RectF(0f, 0f, w, corniceH), 2.5f * density, 2.5f * density, p)
+        p.color = Color.argb(72, 255, 242, 218)
+        canvas.drawRect(1f * density, 0.8f * density, w - 1f * density, 2.2f * density, p)
+        p.color = WOOD_DEEP
+        canvas.drawRect(0f, corniceH - 2.2f * density, w, corniceH, p)
     }
 }
 
@@ -711,6 +1069,79 @@ class CategoryIconDrawable(private val kind: Int, private val accent: Int) : Dra
                 canvas.drawPath(pin, p)
                 p.color = accent
                 canvas.drawCircle(cx, cy - 13 * u, 11 * u, p)
+            }
+            11 -> { // 暮らし・家事: house
+                val roof = Path()
+                roof.moveTo(cx - 36 * u, cy - 2 * u)
+                roof.lineTo(cx, cy - 34 * u)
+                roof.lineTo(cx + 36 * u, cy - 2 * u)
+                roof.close()
+                canvas.drawPath(roof, p)
+                canvas.drawRect(cx - 24 * u, cy - 4 * u, cx + 24 * u, cy + 30 * u, p)
+                p.color = accent
+                canvas.drawRect(cx - 8 * u, cy + 8 * u, cx + 8 * u, cy + 30 * u, p)
+            }
+            12 -> { // 契約・法律: balance scales
+                canvas.drawRect(cx - 3.5f * u, cy - 28 * u, cx + 3.5f * u, cy + 28 * u, p)
+                canvas.drawRect(cx - 20 * u, cy + 24 * u, cx + 20 * u, cy + 31 * u, p)
+                canvas.drawRect(cx - 32 * u, cy - 22 * u, cx + 32 * u, cy - 16 * u, p)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 3.5f * u
+                canvas.drawLine(cx - 26 * u, cy - 16 * u, cx - 34 * u, cy + 4 * u, p)
+                canvas.drawLine(cx - 26 * u, cy - 16 * u, cx - 18 * u, cy + 4 * u, p)
+                canvas.drawLine(cx + 26 * u, cy - 16 * u, cx + 18 * u, cy + 4 * u, p)
+                canvas.drawLine(cx + 26 * u, cy - 16 * u, cx + 34 * u, cy + 4 * u, p)
+                p.style = Paint.Style.FILL
+                canvas.drawArc(RectF(cx - 38 * u, cy - 6 * u, cx - 14 * u, cy + 16 * u), 0f, 180f, false, p)
+                canvas.drawArc(RectF(cx + 14 * u, cy - 6 * u, cx + 38 * u, cy + 16 * u), 0f, 180f, false, p)
+            }
+            13 -> { // 生活の科学・天気: sun + cloud
+                canvas.drawCircle(cx + 14 * u, cy - 16 * u, 14 * u, p)
+                canvas.drawCircle(cx - 14 * u, cy + 8 * u, 14 * u, p)
+                canvas.drawCircle(cx + 2 * u, cy + 2 * u, 17 * u, p)
+                canvas.drawCircle(cx + 18 * u, cy + 10 * u, 12 * u, p)
+                canvas.drawRect(cx - 14 * u, cy + 8 * u, cx + 18 * u, cy + 22 * u, p)
+            }
+            14 -> { // 仕事・ビジネス: briefcase
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 6 * u
+                canvas.drawRoundRect(RectF(cx - 14 * u, cy - 30 * u, cx + 14 * u, cy - 12 * u), 5 * u, 5 * u, p)
+                p.style = Paint.Style.FILL
+                canvas.drawRoundRect(RectF(cx - 34 * u, cy - 14 * u, cx + 34 * u, cy + 28 * u), 8 * u, 8 * u, p)
+                p.color = accent
+                canvas.drawRect(cx - 34 * u, cy + 1 * u, cx + 34 * u, cy + 6 * u, p)
+                canvas.drawRoundRect(RectF(cx - 6 * u, cy - 2 * u, cx + 6 * u, cy + 10 * u), 2 * u, 2 * u, p)
+            }
+            15 -> { // 数字・単位・データ: 3-bar chart
+                canvas.drawRoundRect(RectF(cx - 30 * u, cy + 4 * u, cx - 14 * u, cy + 30 * u), 4 * u, 4 * u, p)
+                canvas.drawRoundRect(RectF(cx - 8 * u, cy - 12 * u, cx + 8 * u, cy + 30 * u), 4 * u, 4 * u, p)
+                canvas.drawRoundRect(RectF(cx + 14 * u, cy - 28 * u, cx + 30 * u, cy + 30 * u), 4 * u, 4 * u, p)
+            }
+            16 -> { // 経済・ニュース: rising trend line
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 8 * u
+                p.strokeCap = Paint.Cap.ROUND
+                p.strokeJoin = Paint.Join.ROUND
+                val line = Path()
+                line.moveTo(cx - 32 * u, cy + 22 * u)
+                line.lineTo(cx - 10 * u, cy + 2 * u)
+                line.lineTo(cx + 4 * u, cy + 12 * u)
+                line.lineTo(cx + 28 * u, cy - 20 * u)
+                canvas.drawPath(line, p)
+                p.style = Paint.Style.FILL
+                val head = Path()
+                head.moveTo(cx + 34 * u, cy - 28 * u)
+                head.lineTo(cx + 12 * u, cy - 24 * u)
+                head.lineTo(cx + 28 * u, cy - 6 * u)
+                head.close()
+                canvas.drawPath(head, p)
+            }
+            17 -> { // カタカナ語・和製英語: Aa
+                p.textAlign = Paint.Align.CENTER
+                p.typeface = Typeface.DEFAULT_BOLD
+                p.textSize = 48 * u
+                val fm = p.fontMetrics
+                canvas.drawText("Aa", cx, cy - (fm.ascent + fm.descent) / 2, p)
             }
             else -> { // fallback: yen coin
                 canvas.drawCircle(cx, cy, 32 * u, p)

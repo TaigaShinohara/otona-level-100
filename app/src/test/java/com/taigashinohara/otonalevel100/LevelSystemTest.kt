@@ -198,8 +198,8 @@ class SeasonalTest {
 
     @Test fun seasonalPoolIsValidAndSeparate() {
         assertEquals(24, Questions.seasonal.size)
-        assertEquals(424, Questions.all.size)
-        assertEquals(448, Questions.pool.size)
+        assertEquals(564, Questions.all.size)
+        assertEquals(588, Questions.pool.size)
         Questions.seasonal.forEach { q ->
             assertEquals("q=${q.id}", 4, q.choices.size)
             assertTrue("q=${q.id}", q.answerIndex in q.choices.indices)
@@ -466,12 +466,14 @@ class QuestionsTest {
     }
 
     @Test fun poolHasFourPerCategoryAndOneCardMinimum() {
-        // v0.21.0: six new categories at 20 each; pool grew to 424.
-        assertEquals(424, Questions.all.size)
+        // 18 categories: 5 core + 13 additional at 20 each = 564 base questions.
+        assertEquals(564, Questions.all.size)
         val expected = mapOf(
             "敬語" to 64, "マナー" to 60, "漢字" to 60, "標識・交通" to 60, "社会・お金" to 60,
             "デジタル・ネット" to 20, "防災・安全" to 20, "食べ物・グルメ" to 20,
-            "ことわざ" to 20, "健康・医療" to 20, "地理・旅" to 20)
+            "ことわざ" to 20, "健康・医療" to 20, "地理・旅" to 20,
+            "暮らし・家事" to 20, "契約・法律" to 20, "生活の科学・天気" to 20, "仕事・ビジネス" to 20,
+            "数字・単位・データ" to 20, "経済・ニュース" to 20, "カタカナ語・和製英語" to 20)
         Questions.categories.forEach { cat ->
             assertEquals("cat=$cat", expected[cat], Questions.all.count { it.category == cat })
         }
@@ -513,9 +515,9 @@ class QuestionsTest {
         // Design v1.3 §3.5: every question carries a tag (1 easy, 2 normal,
         // 3 hard); the counts are the approved tagging pass of 2026-11-26.
         assertTrue(Questions.all.all { it.difficulty in 1..3 })
-        assertEquals(151, Questions.all.count { it.difficulty == 1 })
-        assertEquals(176, Questions.all.count { it.difficulty == 2 })
-        assertEquals(97, Questions.all.count { it.difficulty == 3 })
+        assertEquals(200, Questions.all.count { it.difficulty == 1 })
+        assertEquals(225, Questions.all.count { it.difficulty == 2 })
+        assertEquals(139, Questions.all.count { it.difficulty == 3 })
     }
 
     @Test fun shuffledChoicesKeepTheSameCorrectAnswer() {

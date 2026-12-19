@@ -177,7 +177,14 @@ class MainActivity : ComponentActivity() {
             Color.rgb(0x7C, 0xB3, 0x42), // 食べ物 leaf green
             Color.rgb(0x8D, 0x6E, 0x63), // ことわざ brown
             Color.rgb(0xFF, 0xCA, 0x28), // 健康 amber
-            Color.rgb(0x26, 0xC6, 0xDA)) // 地理 cyan
+            Color.rgb(0x26, 0xC6, 0xDA), // 地理 cyan
+            Color.rgb(0xFF, 0x70, 0x43), // 暮らし・家事 deep orange
+            Color.rgb(0x5C, 0x6B, 0xC0), // 契約・法律 indigo
+            Color.rgb(0x00, 0x97, 0xA7), // 生活の科学・天気 dark cyan
+            Color.rgb(0x45, 0x5A, 0x64), // 仕事・ビジネス blue grey
+            Color.rgb(0x2E, 0x7D, 0x32), // 数字・単位・データ forest green
+            Color.rgb(0xD8, 0x1B, 0x60), // 経済・ニュース crimson
+            Color.rgb(0xAB, 0x47, 0xBC)) // カタカナ語・和製英語 orchid
         init {
             if (dark) {
                 bgTop = Color.rgb(0x0D, 0x15, 0x24)
@@ -596,24 +603,28 @@ class MainActivity : ComponentActivity() {
         // pass: same data, shown once, as a picture); exact numbers live
         // on the Categories tab, the summary in the content description.
         val statesH = store.allStates()
-        val shelfSummary = StringBuilder("フクロウの本棚。カテゴリ別の卒業割合。")
         val booksArr = IntArray(Questions.categories.size)
         val completeArr = BooleanArray(Questions.categories.size)
         val colorArr = IntArray(Questions.categories.size)
+        val detailSummary = StringBuilder()
         Questions.categories.forEachIndexed { idx, cat ->
             val qs = Questions.all.filter { it.category == cat }
             val grad = qs.count { q -> statesH[q.id]?.let { ReviewLogic.isGraduated(it) } == true }
             val rate = if (qs.isEmpty()) 0 else grad * 100 / qs.size
-            shelfSummary.append("${cat.substringBefore("・")} ${rate}パーセント。")
+            detailSummary.append("${cat.substringBefore("・")} ${rate}パーセント。")
             booksArr[idx] = Bookshelf.booksFor(grad, qs.size)
             completeArr[idx] = Bookshelf.isComplete(grad, qs.size)
             colorArr[idx] = pal.categoryColors[idx % pal.categoryColors.size]
         }
+        val totalBooks = booksArr.sum()
+        val shelfSummary = "フクロウの本棚。現在${totalBooks}冊。カテゴリ別の卒業割合。${detailSummary}タップでカテゴリ一覧へ。"
         val darkNow = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val scene = FrameLayout(this)
         val shelfScene = ShelfSceneView(this, booksArr, completeArr, colorArr, darkNow)
-        shelfScene.contentDescription = shelfSummary.toString()
+        shelfScene.contentDescription = shelfSummary
+        shelfScene.isClickable = true
+        shelfScene.setOnClickListener { showScreen(2) }
         scene.addView(shelfScene, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val sceneOwl = MascotView(this, owlStage, owlPath, level)
@@ -626,12 +637,12 @@ class MainActivity : ComponentActivity() {
                 evoCard?.let { it.visibility = if (it.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
             }
         }
-        val owlLp = FrameLayout.LayoutParams(dp(76), dp(86))
+        val owlLp = FrameLayout.LayoutParams(dp(62), dp(68))
         owlLp.gravity = Gravity.BOTTOM or Gravity.END
         owlLp.marginEnd = dp(14)
-        owlLp.bottomMargin = dp(3)
+        owlLp.bottomMargin = if (owlStage == 0) dp(3) else dp(8)
         scene.addView(sceneOwl, owlLp)
-        val sceneLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(184))
+        val sceneLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(216))
         sceneLp.topMargin = dp(14)
         shelfPanel.addView(scene, sceneLp)
         col.addView(shelfPanel)
