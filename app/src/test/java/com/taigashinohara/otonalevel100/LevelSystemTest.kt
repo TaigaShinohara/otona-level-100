@@ -121,6 +121,14 @@ class PraiseTest {
         assertTrue(Praise.forCard(1).contains("思い出せた"))
     }
 
+    @Test fun skipsNeverEarnPerfectPraise() {
+        for (attempted in 0..4) for (correct in 0..attempted) {
+            val line = Praise.resultLine(correct, attempted, 5 - attempted)
+            assertFalse(line.contains("全問正解") || line.contains("完璧") || line.contains("完了"))
+        }
+        assertEquals("答えた3問はすべて正解！", Praise.resultLine(3, 3, 2))
+    }
+
     @Test fun resultLineIsWarmAtEveryScore() {
         assertEquals("全問正解！完璧な1セット！", Praise.resultLine(5, 5))
         assertTrue(Praise.resultLine(4, 5).contains("あと1問"))
