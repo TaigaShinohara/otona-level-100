@@ -210,7 +210,7 @@ class UiVerificationTest {
         assertButtonFullyVisible(activity, "今日の5問をはじめる")
         click(activity, "今日の5問をはじめる")
         click(activity, "ホーム")
-        assertButtonFullyVisible(activity, "つづきから（1問目）")
+        assertButtonFullyVisible(activity, "今日の5問のつづき（1/5・問題）")
         assertFalse(texts(activity).any { it.contains("季節の1問 入り") })
         capture(activity, "home-resume")
     }
@@ -226,7 +226,7 @@ class UiVerificationTest {
             assertTabLabelsFit(activity)
             click(activity, "今日の5問をはじめる")
             click(activity, "ホーム")
-            assertButtonFullyVisible(activity, "1問目から")
+            assertButtonFullyVisible(activity, "今日の5問のつづき")
             capture(activity, "home-font200")
         } finally {
             RuntimeEnvironment.setFontScale(previous)
@@ -282,7 +282,7 @@ class UiVerificationTest {
         assertNotNull(findButton(activity, "結果を見る"))
 
         chooseCategory()
-        pressInNotice("新しいセットを始める")
+        pressInNotice("新しく地理・旅を始める")
         settle(activity)
         assertEquals(3, store.loadSession()?.mode)
         assertEquals(daily.xp, store.xp)
@@ -298,14 +298,14 @@ class UiVerificationTest {
         store.saveState("keigo2", ReviewLogic.State(1, today, 0))
 
         click(activity, "復習")
-        click(activity, "今日の復習をはじめる（1問）")
+        click(activity, "1問を復習する")
         assertNotNull(ShadowAlertDialog.getLatestAlertDialog())
         assertEquals(saved, store.loadSession())
         pressInNotice("キャンセル")
         click(activity, "ホーム")
-        click(activity, "つづきから（1問目）")
+        click(activity, "今日の1問のつづき（1/1・問題）")
         pressBack(activity)
-        assertNotNull(findButton(activity, "つづきから（1問目）"))
+        assertNotNull(findButton(activity, "今日の1問のつづき（1/1・問題）"))
         pressBack(activity)
         assertEquals(saved, store.loadSession())
         val reopened = launch()
@@ -375,6 +375,9 @@ class UiVerificationTest {
         assertEquals(null, store.stateFor("sign1"))
         assertEquals("-", store.loadSession()?.results)
         assertTrue(texts(activity).contains("全問スキップ"))
+        assertEquals(0, store.sessionsDone)
+        assertFalse(texts(activity).any { it.contains("完了") || it.contains("完璧") })
+        assertButtonFullyVisible(activity, "もう一度挑戦する")
         capture(activity, "result-skipped")
         assertTrue(texts(activity).any { it.contains("スキップ 1問") })
     }
@@ -411,7 +414,7 @@ class UiVerificationTest {
         store.saveState("keigo2", ReviewLogic.State(3, today - 1, 3))
         click(activity, "復習")
         assertTrue(texts(activity).any { it.contains("今日は1問だけ戻っています") })
-        click(activity, "今日の復習をはじめる（1問）")
+        click(activity, "1問を復習する")
         assertEquals("keigo1", store.loadSession()?.items?.single()?.qid)
         val question = requireNotNull(Questions.byId("keigo1"))
         click(activity, question.choices[question.answerIndex])
@@ -466,9 +469,9 @@ class UiVerificationTest {
         assertNoCollapse(a, "カテゴリ")
         capture(a, "categories")
         click(a, "ホーム")
-        assertTrue("resume not offered after tab leave: ${texts(a)}", texts(a).any { it.contains("つづきから") })
+        assertTrue("resume not offered after tab leave: ${texts(a)}", texts(a).any { it.contains("のつづき") })
         // And resuming lands back on the question screen.
-        click(a, texts(a).first { it.contains("つづきから") })
+        click(a, texts(a).first { it.contains("のつづき") })
         assertTrue("resume did not return to the question: ${texts(a)}", texts(a).any { it.contains("/ 5") })
     }
 
@@ -488,7 +491,7 @@ class UiVerificationTest {
         click(a, "今日の5問をはじめる")
         val saved = requireNotNull(ProgressStore(a).loadSession())
         click(a, "復習")
-        click(a, "つづきから（1問目）")
+        click(a, "今日の5問のつづき（1/5・問題）")
         assertEquals(saved, ProgressStore(a).loadSession())
         assertNotNull(findButton(a, "とばす\n間違えたことにはなりません"))
     }
@@ -525,6 +528,8 @@ class UiVerificationTest {
             val first = requireNotNull(findButton(card, "まだだった"))
             val second = requireNotNull(findButton(card, "思い出せた"))
             assertTrue(second.top >= first.bottom)
+            assertButtonFullyVisible(card, "思い出せた")
+            assertTrue(texts(card).containsAll(listOf("こたえ", "思い出せましたか？")))
             assertTabLabelsFit(card)
             capture(card, "narrow-card200")
             click(card, "思い出せた")
@@ -536,7 +541,7 @@ class UiVerificationTest {
             assertTrue("feedback heading is off-screen", headline.getGlobalVisibleRect(rect))
             assertEquals("feedback clipped: ${headline.text}", headline.height, rect.height())
             click(card, "結果を見る")
-            assertButtonFullyVisible(card, "ホームへ")
+            assertButtonFullyVisible(card, "学習を終える")
             capture(card, "narrow-result200")
         } finally {
             RuntimeEnvironment.setFontScale(previous)
@@ -564,7 +569,7 @@ class UiVerificationTest {
                         val t = it.text.toString()
                         t !in tabLabels && t !in setOf(
                             "次へ", "結果を見る", "カードをめくる", "思い出せた", "まだだった",
-                            "とばす\n間違えたことにはなりません", "ホームへ")
+                            "とばす\n間違えたことにはなりません", "学習を終える")
                     } ?: throw AssertionError("no clickable choice on question screen: ${texts(a)}")
                     choice.performClick(); settle(a)
                 }
@@ -574,7 +579,7 @@ class UiVerificationTest {
         assertNoCollapse(a, "今日の分は完了")
         assertFalse("placeholder must not cover the celebration: ${texts(a)}",
             texts(a).any { it.contains("考え中") || it.contains("端末AI") })
-        assertButtonFullyVisible(a, "ホームへ")
+        assertButtonFullyVisible(a, "学習を終える")
         capture(a, "result")
     }
 
@@ -667,6 +672,31 @@ class UiVerificationTest {
             y += step
         }
         assertTrue("$name changed on $diff of $seen samples", diff * 100 < seen)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun maximumFontReviewShowsLastChoiceAndSource() {
+        val previous = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val first = launchWithQuestion("sign32")
+            val store = ProgressStore(first)
+            store.saveSession(requireNotNull(store.loadSession()).copy(mode = 2))
+            first.finish()
+            val review = launch()
+            val q = requireNotNull(Questions.byId("sign32"))
+            q.choices.forEach { assertButtonFullyVisible(review, it) }
+            click(review, q.choices.first())
+            assertButtonFullyVisible(review, "出典を開く")
+            assertButtonFullyVisible(review, "結果を見る")
+            click(review, "ホーム")
+            assertButtonFullyVisible(review, "復習のつづき")
+            click(review, "復習のつづき")
+            assertButtonFullyVisible(review, "出典を開く")
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
+        }
     }
 
     @Test

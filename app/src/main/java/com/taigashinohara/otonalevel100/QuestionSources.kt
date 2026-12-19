@@ -5,6 +5,15 @@ data class QuestionReference(val title: String, val url: String, val isSource: B
 object QuestionSources {
     /** Documents checked against a question, or named explicitly in its original source field. */
     private val direct = mapOf(
+        "society8" to "https://www.nenkin.go.jp/service/kounen/hokenryo/nofu/20121026.html",
+        "society9" to "https://www.hellowork.mhlw.go.jp/insurance/insurance_guide.html",
+        "kanji52" to "https://kotobank.jp/word/%E6%83%9C%E6%95%97-547386",
+        "sign32" to "https://www.npa.go.jp/bureau/traffic/20241113kyousoku.pdf#page=66",
+        "sign40" to "https://www.hkd.mlit.go.jp/ks/douro_keikaku/qgmend0000002lj3.html",
+        "sign1" to "https://www.skr.mlit.go.jp/road/hyousiki/h_annai/roadsign/files/dourohyousikiichiran.pdf",
+        "oseibo1" to "https://business.mistore.jp/magazine/article/4566",
+        "oseibo2" to "https://www.mistore.jp/miguide/manner/season/index02.html",
+        "sign3" to "https://www.skr.mlit.go.jp/road/hyousiki/h_annai/roadsign/files/dourohyousikiichiran.pdf",
         "health1" to "https://www.mhlw.go.jp/content/12002000/001700435.pdf",
         "health2" to "https://www.mhlw.go.jp/content/11121000/001392834.pdf",
         "health3" to "https://kakarikata.mhlw.go.jp/kakaritsuke/motou.html",

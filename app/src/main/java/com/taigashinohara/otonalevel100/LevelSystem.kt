@@ -210,12 +210,16 @@ object Praise {
     fun forCard(pick: Int): String = cardPool[Math.floorMod(pick, cardPool.size)]
 
     /** Warm headline for the result screen, by score. Never shaming. */
-    fun resultLine(correct: Int, total: Int): String = when {
+    fun resultLine(correct: Int, total: Int, skipped: Int = 0): String = when {
+        total == 0 -> "今日はここまで。また気が向いたら"
+        skipped > 0 && total == 1 && correct == 1 -> "答えた1問は正解！"
+        skipped > 0 && correct == total -> "答えた${total}問はすべて正解！"
+        skipped > 0 -> "答えた${total}問のうち${correct}問正解。また少しずつ"
         total > 0 && correct >= total -> "全問正解！完璧な1セット！"
         correct == total - 1 && total >= 4 -> "あと1問で全問正解！すごい！"
         correct >= 3 -> "よくできました！その調子！"
         correct >= 1 -> "おつかれさま！間違えた問題は、また会える"
-        else -> "おつかれさま！間違いは伸びしろ。今日の分は完了"
+        else -> "おつかれさま！間違いは伸びしろ。"
     }
 }
 

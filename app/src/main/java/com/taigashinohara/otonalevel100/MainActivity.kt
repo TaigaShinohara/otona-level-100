@@ -333,7 +333,7 @@ class MainActivity : ComponentActivity() {
 
     /** 答える前は「とばす」。答えたあとは「次へ」か「結果を見る」。 */
     private fun advanceLabel(): String = when {
-        !sAnswered && largeText -> "とばす\n誤答になりません"
+        !sAnswered && largeText -> "とばす（誤答なし）"
         !sAnswered -> "とばす\n間違えたことにはなりません"
         sIndex + 1 < sItems.size -> "次へ"
         else -> "結果を見る"
@@ -445,6 +445,8 @@ class MainActivity : ComponentActivity() {
         // A word only when it helps: the first days, and after a break (v0.18.0).
         val gapDays = if (store.lastDailyDay >= 0) today - store.lastDailyDay else 0L
         val greeting = when {
+            doneToday && store.sessionsDone <= 6 -> "今日はここまででOK。レベルは下がりません"
+            doneToday -> "今日はここまででも大丈夫です"
             store.sessionsDone == 0 -> "間違えてもレベルは下がりません"
             gapDays >= 2 -> "おかえり！ 無理なくいこう"
             store.sessionsDone in 1..6 -> "間違えても、レベルは下がりません"
@@ -452,7 +454,11 @@ class MainActivity : ComponentActivity() {
         }
 
         if (saved != null && !saved.counted && saved.index < saved.items.size) {
-            main.addView(primaryButton(resumeLabel(saved.index)) { resumeSavedSession() }, matchWrap(12))
+            if (largeText) {
+                val step = if (saved.answered) "解説" else "問題"
+                main.addView(label("全${saved.items.size}問・${saved.index + 1}問目の$step", sizeSmall, look.sub))
+            }
+            main.addView(primaryButton(resumeLabel(saved)) { resumeSavedSession() }, matchWrap(12))
             main.addView(quietButton(if (largeText) "新しく5問を始める" else "今日の5問を新しくはじめる") { requestSession(0) }, matchWrap(6))
         } else {
             main.addView(primaryButton(if (doneToday) "おかわり5問" else "今日の5問をはじめる") { requestSession(0) }, matchWrap(12))
@@ -477,7 +483,7 @@ class MainActivity : ComponentActivity() {
             contentDescription = "ジャンルごとの進み具合。カテゴリで詳しく見る"
             setOnClickListener { showScreen(2) }
         }, matchWrap(8))
-        rest.addView(label("覚えた分だけ、瓶がいっぱいになります", sizeSmall, look.sub), matchWrap(6))
+        rest.addView(label(if (largeText) "瓶からジャンルを選ぶ" else "瓶をタップしてジャンルを選ぶ →", sizeSmall, look.sub), matchWrap(6))
 
         // Seasonal note (v0.15.0): only while a calendar event is active.
         Seasonal.activeOn(LocalDate.ofEpochDay(today))?.let { (ev, window) ->
@@ -545,7 +551,7 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener { store.evolutionPath = path; Sounds.play(this@MainActivity, Sfx.PATH_CHOSEN); onPicked() }
             }
             opt.addView(OwlPortrait(this, OwlForm(maxOf(3, form.stage), path, form.level)),
-                LinearLayout.LayoutParams(dp(92), dp(92)))
+                LinearLayout.LayoutParams(dp(104), dp(104)))
             opt.addView(label(if (selected) "$name（選択中）" else name, sizeBody, paint.second).apply { gravity = Gravity.CENTER })
             row.addView(opt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                 if (path == OwlGrowth.PATH_COOL) leftMargin = dp(10)
@@ -589,7 +595,7 @@ class MainActivity : ComponentActivity() {
         val retryBtn = secondaryButton("状態を再確認する") {}
         val actions = listOf(prepareBtn, retryBtn, tryBtn)
         actions.forEach { col.addView(it, matchWrap(10)) }
-        col.addView(quietButton("戻る") { showScreen(0) }, matchWrap(10))
+        col.addView(secondaryButton("ホームに戻る") { showScreen(0) }, matchWrap(10))
 
         fun update(status: AiStatus?, result: String? = null) {
             statusLabel.text = status?.let(::statusText) ?: "状態：確認中…"
@@ -636,7 +642,10 @@ class MainActivity : ComponentActivity() {
         }
         check(true)
         // An empty third part keeps the text right under the artwork.
-        setPage(HeroPage(this, hero, col, View(this)).apply { minHero = if (largeText) 0.25f else 0.35f }, hero)
+        setPage(HeroPage(this, hero, col, View(this)).apply {
+            minHero = 0.18f
+            maxHero = if (largeText) 0.23f else 0.32f
+        }, hero)
     }
 
     // ---------- Buttons ----------
@@ -760,8 +769,21 @@ class MainActivity : ComponentActivity() {
         sResults = compact.results.toCharArray()
     }
 
-    private fun resumeLabel(index: Int) = if (largeText)
-        "${index + 1}問目から" else "つづきから（${index + 1}問目）"
+    private fun sessionName(mode: Int, genre: String?, size: Int) = when (mode) {
+        1 -> "苦手練習"
+        2 -> "復習"
+        3 -> genre ?: "ジャンル練習"
+        else -> "今日の${size}問"
+    }
+
+    private fun savedName(saved: ProgressStore.SavedSession) =
+        sessionName(saved.mode, saved.items.firstOrNull()?.let { Questions.byId(it.qid)?.category }, saved.items.size)
+
+    private fun resumeLabel(saved: ProgressStore.SavedSession): String {
+        val progress = "${saved.index + 1}/${saved.items.size}"
+        val position = if (saved.answered) "解説" else "問題"
+        return "${savedName(saved)}のつづき" + if (largeText) "" else "（$progress・$position）"
+    }
 
     private fun resumeSavedSession() {
         val saved = store.loadSession() ?: return
@@ -779,10 +801,11 @@ class MainActivity : ComponentActivity() {
             startSession(mode, category, size)
             return
         }
-        notice("途中のセットがあります",
-            "新しいセットを始めると、いまの途中のセットは終わります。ここまでの正解と、覚えた記録は残ります。") { close ->
+        val target = sessionName(mode, category, size)
+        notice("${savedName(saved)}の途中です",
+            "「$target」を新しく始めると、途中のセットは終了します。正解と学習記録は残ります。") { close ->
             addView(primaryButton("つづきから") { close(); resumeSavedSession() }, matchWrap(14))
-            addView(secondaryButton("新しいセットを始める") { close(); startSession(mode, category, size) }, matchWrap(10))
+            addView(secondaryButton("新しく${target}を始める") { close(); startSession(mode, category, size) }, matchWrap(10))
             addView(quietButton("キャンセル") { close() }, matchWrap(4))
         }
     }
@@ -875,7 +898,7 @@ class MainActivity : ComponentActivity() {
         val headRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         val tail = listOfNotNull(season, count)
-        val headWidth = if (paper) resources.displayMetrics.widthPixels - dp(52) else (resources.displayMetrics.widthPixels * 0.56f).toInt()
+        val headWidth = if (largeText || paper) resources.displayMetrics.widthPixels - dp(52) else (resources.displayMetrics.widthPixels * 0.56f).toInt()
         val remaining = headWidth - tail.sumOf { it.measure(free, free); it.measuredWidth + dp(12) }
         genre.measure(free, free)
         val separate = genre.measuredWidth > remaining
@@ -885,7 +908,7 @@ class MainActivity : ComponentActivity() {
         } else {
             headRow.addView(genre)
         }
-        if (paper && !separate) headRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        if ((paper || largeText) && !separate) headRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         tail.forEachIndexed { index, view ->
             headRow.addView(view, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -900,9 +923,9 @@ class MainActivity : ComponentActivity() {
         miniBar.describeLevel(levelNow, approxQuestionsLeft(xpNow))
         miniBar.set(LevelSystem.progressInLevel(xpNow, store.levelFloor))
         barRow.addView(miniBar.root, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
-        // At large sizes reserve the whole content width for level and progress.
-        val meterBelowArt = largeText && !paper
-        if (!meterBelowArt) header.addView(barRow, LinearLayout.LayoutParams(
+        // Let large labels use the full width below the illustration.
+        val headerBelowArt = largeText || paper
+        header.addView(barRow, LinearLayout.LayoutParams(
             if (paper) ViewGroup.LayoutParams.MATCH_PARENT else headWidth, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // Short prompts and their answers share the spare height. Long ones scroll from the top.
@@ -916,7 +939,7 @@ class MainActivity : ComponentActivity() {
                     gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(6)
                 })
             }
-            scrollCol.addView(heading(q.prompt).apply { setLineSpacing(0f, 1.2f) })
+            scrollCol.addView(heading(q.prompt).apply { setLineSpacing(0f, if (largeText) 1.05f else 1.2f) })
         }
 
         val feedback = LinearLayout(this).apply {
@@ -931,11 +954,14 @@ class MainActivity : ComponentActivity() {
 
         val body = if (paper) column(side = if (largeText) 18 else 26, top = if (largeText) 6 else 18, bottom = 24)
             else column(side = if (largeText) 14 else 20, top = 10, bottom = 10)
-        if (paper) body.addView(header)
-        if (meterBelowArt) body.addView(barRow, matchWrap())
+        if (largeText && resources.configuration.screenHeightDp < 700) {
+            // Keep the prompt and both self-assessment buttons within reach on short phones.
+            scrollCol.addView(header, 0)
+        } else if (headerBelowArt) body.addView(header)
         body.addView(ScrollView(this).apply {
             isFillViewport = true
-            isVerticalFadingEdgeEnabled = false
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = !largeText
             addView(scrollCol)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         body.addView(nextBtn, matchWrap(6))
@@ -943,16 +969,15 @@ class MainActivity : ComponentActivity() {
         val strip = WatcherStrip(this, world, owlForm(levelNow), dark)
         val top = FrameLayout(this)
         top.addView(strip, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (paper) {
+        if (headerBelowArt) {
             // Leave the paper its room on small phones and with large type.
             strip.maxHeight = dp(when {
-                largeText -> 64
+                largeText -> 42
                 resources.configuration.screenHeightDp < 720 -> 96
                 else -> 132
             })
         } else {
-            if (largeText) strip.maxHeight = dp(64)
-            else if (resources.configuration.screenHeightDp < 700) strip.maxHeight = dp(84)
+            if (resources.configuration.screenHeightDp < 700) strip.maxHeight = dp(84)
             top.addView(header, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -967,8 +992,8 @@ class MainActivity : ComponentActivity() {
         watcher = strip
         setContent(page, ground = Look.of(world, dark).bg) {
             strip.topInset = it
-            if (!paper) {
-                val compact = largeText || resources.configuration.screenHeightDp < 700
+            if (!headerBelowArt) {
+                val compact = resources.configuration.screenHeightDp < 700
                 header.setPadding(dp(20), dp(if (compact) 4 else 14) + it, 0, dp(if (compact) 8 else 20))
             }
         }
@@ -1022,26 +1047,38 @@ class MainActivity : ComponentActivity() {
             orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             visibility = View.GONE
         }
-        val notYet = choiceButton("まだだった") { }
-        val remembered = choiceButton("思い出せた") { }
+        val notYet = secondaryButton("まだだった") { }
+        val remembered = secondaryButton("思い出せた") { }
         notYet.setOnClickListener { onCardJudged(item, false, listOf(notYet, remembered), feedback, nextBtn, miniBar) }
         remembered.setOnClickListener { onCardJudged(item, true, listOf(notYet, remembered), feedback, nextBtn, miniBar) }
         listOf(notYet, remembered).forEachIndexed { i, button ->
-            val gap = if (i == 0) 0 else 12
+            val gap = if (i == 0) 0 else if (stacked) 6 else 12
             judgeRow.addView(button, if (stacked) matchWrap(gap) else
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(gap) })
         }
-        col.addView(judgeRow, matchWrap(12))
+        val judgePrompt = label("思い出せましたか？", sizeBody, look.text).apply {
+            visibility = View.GONE
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        col.addView(judgePrompt, matchWrap(12))
+        col.addView(judgeRow, matchWrap(6))
 
         lateinit var flip: Button
         val showBack = {
-            hint.text = "思い出せましたか？"
-            if (largeText) hint.visibility = View.GONE
+            hint.text = "こたえ"
+            judgePrompt.visibility = View.VISIBLE
+            cardBox.background = solid(look.option.first, 2)
             if (stacked) cardBox.setPadding(dp(12), dp(8), dp(12), dp(8))
             frontText.visibility = View.GONE
             mark?.visibility = View.GONE
             backText.visibility = View.VISIBLE
             judgeRow.visibility = View.VISIBLE
+            if (!sAnswered && largeText) {
+                judgeRow.post {
+                    val scroll = col.parent as? ScrollView ?: return@post
+                    scroll.scrollTo(0, minOf(hint.top, (judgeRow.bottom - scroll.height).coerceAtLeast(0)))
+                }
+            }
         }
         flip = primaryButton("カードをめくる") {
             Sounds.play(this, Sfx.CARD_FLIP)
@@ -1152,26 +1189,24 @@ class MainActivity : ComponentActivity() {
             miniBar.describeLevel(levelNow, approxQuestionsLeft(store.xp))
         }
         (feedback.parent as LinearLayout).gravity = Gravity.TOP
-        showFeedback(item, correct, feedback, store.xp - xpBefore)
+        showFeedback(item, correct, feedback, nextBtn, store.xp - xpBefore)
         nextBtn.text = advanceLabel()
         asPrimary(nextBtn)
         // Align to a complete row while leaving room for the source. Long explanations start at the top.
-        if (animateBar) {
-            val content = feedback.parent as LinearLayout
-            val scroll = content.parent as ScrollView
-            // The answer and its action can reflow in separate passes at large font sizes.
-            feedback.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-                if (top == oldTop && bottom == oldBottom) return@addOnLayoutChangeListener
-                scroll.post {
-                    val overflow = minOf(feedback.top, feedback.bottom - scroll.height)
-                    val target = if (overflow <= 0) 0 else (0 until content.childCount)
-                        .map { content.getChildAt(it) }
-                        .first { it.visibility == View.VISIBLE && it.top >= overflow }.top
-                    val extra = if (target == 0) 0 else (target + scroll.height - content.height).coerceAtLeast(0)
-                    scroll.clipToPadding = false
-                    scroll.setPadding(0, 0, 0, extra)
-                    if (reduceMotion()) scroll.scrollTo(0, target) else scroll.smoothScrollTo(0, target)
-                }
+        val content = feedback.parent as LinearLayout
+        val scroll = content.parent as ScrollView
+        // The answer and its action can reflow in separate passes at large font sizes.
+        feedback.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (top == oldTop && bottom == oldBottom) return@addOnLayoutChangeListener
+            scroll.post {
+                val overflow = minOf(feedback.top, feedback.bottom - scroll.height)
+                val target = if (overflow <= 0) 0 else (0 until content.childCount)
+                    .map { content.getChildAt(it) }
+                    .first { it.visibility == View.VISIBLE && it.top >= overflow }.top
+                val extra = if (target == 0) 0 else (target + scroll.height - content.height).coerceAtLeast(0)
+                scroll.clipToPadding = false
+                scroll.setPadding(0, 0, 0, extra)
+                if (!animateBar || reduceMotion()) scroll.scrollTo(0, target) else scroll.smoothScrollTo(0, target)
             }
         }
     }
@@ -1233,7 +1268,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showFeedback(item: SItem, correct: Boolean, feedback: LinearLayout, xpGain: Int = 0) {
+    private fun showFeedback(item: SItem, correct: Boolean, feedback: LinearLayout, nextBtn: Button, xpGain: Int) {
         val q = item.q
         feedback.removeAllViews()
         feedback.visibility = View.VISIBLE
@@ -1264,15 +1299,25 @@ class MainActivity : ComponentActivity() {
         feedback.addView(label(q.explanation, sizeBody, look.text, bodyLeading = true))
         feedback.addView(label("場面：${q.scene}", sizeSmall, look.sub))
         val reference = QuestionSources.referenceFor(q)
-        if (!reference.isSource) feedback.addView(label("この解説は、資料とまだ突き合わせていません", sizeSmall, look.sub))
+        if (!reference.isSource) feedback.addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
         val prefix = if (reference.isSource) "出典" else "関連資料"
-        feedback.addView(secondaryButton("${prefix}を開く　${reference.title}") {
+        val pinLink = largeText && resources.configuration.screenHeightDp >= 700
+        val caption = "${prefix}を開く　${reference.title}"
+        val link = secondaryButton(if (pinLink) "${prefix}を開く" else caption) {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(reference.url)))
             } catch (_: ActivityNotFoundException) {
                 Toast.makeText(this, "ブラウザが見つかりません", Toast.LENGTH_SHORT).show()
             }
-        }.apply { textSize = sizeSmall }, matchWrap(10))
+        }.apply { textSize = sizeSmall; contentDescription = caption }
+        if (pinLink) {
+            // A large title can wrap, but the action stays visible alongside Next.
+            feedback.addView(label("${prefix}：${reference.title}", sizeSmall, look.sub))
+            val actions = nextBtn.parent as LinearLayout
+            actions.addView(link, actions.indexOfChild(nextBtn), matchWrap(4))
+        } else {
+            feedback.addView(link, matchWrap(10))
+        }
     }
 
     private fun goNext() {
@@ -1317,7 +1362,7 @@ class MainActivity : ComponentActivity() {
         backToHome.isEnabled = true
         val justFinished = !sCounted
         if (!sCounted) {
-            if (sMode == 0) {
+            if (sMode == 0 && sResults.any { it == '1' || it == '0' }) {
                 store.sessionsDone += 1
                 store.lastDailyDay = ProgressStore.today()
             }
@@ -1362,10 +1407,10 @@ class MainActivity : ComponentActivity() {
             main.addView(label("Lv. $newLevel 到達！ 大きな節目！", sizeBody, look.accent))
         val afterGrads = currentGradsSnapshot()
         val rest = column(top = 14, bottom = 20)
-        if (attempted > 0) rest.addView(label(Praise.resultLine(sCorrect, attempted), sizeBody, look.accent))
+        if (attempted > 0) rest.addView(label(Praise.resultLine(sCorrect, attempted, skipped), sizeBody, look.accent))
         // 応援の一言は、言葉ができたときだけ出す。「考え中」は出さない。
         // できなければ、上の褒め言葉だけが残る。
-        if (attempted > 0) {
+        if (attempted > 0 && skipped == 0) {
             val aiBody = label(sAiComment?.let { "「$it」" } ?: "", sizeBody, look.text)
             aiBody.visibility = if (sAiComment != null) View.VISIBLE else View.GONE
             rest.addView(aiBody)
@@ -1411,7 +1456,7 @@ class MainActivity : ComponentActivity() {
                         .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
                 }
             }
-            branchReady -> owlTexts.addView(label("進化の方向を選べるよ", sizeBody, look.text))
+            branchReady -> owlTexts.addView(label("フクロウ：$stageName", sizeBody, look.text))
             else -> {
                 owlTexts.addView(label("フクロウ：$stageName", sizeBody, look.text))
                 val next = OwlGrowth.nextStageLevel(newLevel)
@@ -1423,7 +1468,11 @@ class MainActivity : ComponentActivity() {
             owlTexts.addView(label("新しい飾りがついた！", sizeSmall, look.accent))
         owlRow.addView(owlTexts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         main.addView(owlRow, matchWrap(10))
-        if (branchReady) main.addView(evolutionOptions(form) { showResult() }, matchWrap(10))
+        if (branchReady) {
+            main.addView(heading("どっちに育てる？"), matchWrap(8))
+            main.addView(evolutionOptions(form) { showResult() }, matchWrap(6))
+            main.addView(label("あとでホームのフクロウから変更できます", sizeSmall, look.sub), matchWrap(6))
+        }
         Questions.categories.forEachIndexed { idx, cat ->
             val answered = sItems.indices.filter { sItems[it].q.category == cat && sResults.getOrNull(it) != '-' }
             if (answered.isEmpty()) return@forEachIndexed
@@ -1433,7 +1482,7 @@ class MainActivity : ComponentActivity() {
 
 
         rest.addView(label(
-            when (sMode) {
+            if (attempted == 0) Praise.resultLine(0, 0) else when (sMode) {
                 1 -> "苦手の復習、おつかれさま"
                 2 -> "今日の復習、おつかれさま"
                 3 -> "ジャンルの挑戦、おつかれさま"
@@ -1442,12 +1491,19 @@ class MainActivity : ComponentActivity() {
 
         val page = HeroPage(this, hero, main, rest).apply {
             minHero = 0.18f
-            maxHero = if (largeText) 0.23f else 0.34f
+            maxHero = if (branchReady || largeText) 0.23f else 0.34f
         }
         val outer = column(side = 0)
         outer.addView(ScrollView(this).apply { isFillViewport = true; addView(page) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        outer.addView(primaryButton("ホームへ") { showScreen(0) }, matchWrap(8).apply {
+        val finish = when {
+            branchReady && attempted > 0 -> secondaryButton("あとで選ぶ") { showScreen(0) }
+            attempted == 0 -> primaryButton("もう一度挑戦する") {
+                startSession(sMode, sItems.firstOrNull()?.q?.category, sItems.size)
+            }
+            else -> primaryButton("学習を終える") { showScreen(0) }
+        }
+        outer.addView(finish, matchWrap(8).apply {
             leftMargin = dp(20); rightMargin = dp(20); bottomMargin = dp(12)
         })
         setContent(outer) { hero.topInset = it }
@@ -1500,7 +1556,6 @@ class MainActivity : ComponentActivity() {
         val reviews = reviewQueue(today, states)
         val due = reviews.questions
         val weak = Questions.pool.filter { q -> states[q.id]?.let { ReviewLogic.isWeak(it) } == true }
-        val bigType = largeText || resources.configuration.screenWidthDp < 350
 
         val hero = FortuneScene(this, owlForm(currentLevel()))
         val glass = hex("#F4FFE0")
@@ -1529,46 +1584,29 @@ class MainActivity : ComponentActivity() {
         }
         if (due.isNotEmpty()) {
             val count = minOf(due.size, 5)
-            main.addView(primaryButton(if (largeText) "${count}問を復習する" else "今日の復習をはじめる（${count}問）") { requestSession(2) })
+            main.addView(primaryButton(if (due.size > count) "まず${count}問を復習する" else "${count}問を復習する") { requestSession(2) })
         } else if (weak.isEmpty()) {
             if (saved != null) {
-                main.addView(primaryButton(resumeLabel(saved.index)) { resumeSavedSession() }, matchWrap(12))
+                main.addView(primaryButton(resumeLabel(saved)) { resumeSavedSession() }, matchWrap(12))
             } else {
                 main.addView(primaryButton(if (store.lastDailyDay == today) "おかわり5問" else "今日の5問をはじめる") {
                     requestSession(0)
                 }, matchWrap(12))
             }
         } else {
-            main.addView(primaryButton("苦手だけ${minOf(weak.size, 5)}問") { requestSession(1) }, matchWrap(12))
+            main.addView(primaryButton("苦手を集中練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, matchWrap(12))
         }
         if (reviews.spotCheck != null) main.addView(label("覚えた問題が、今日は1問だけ戻っています", sizeSmall, look.sub), matchWrap(6))
         val rest = column(top = 4, bottom = 20)
         val help = "間違えた問題は翌日以降に出ます。3回続けて正解すると卒業です。"
         if (weak.isNotEmpty()) {
             if (due.isNotEmpty()) {
-                rest.addView(secondaryButton("苦手だけ${minOf(weak.size, 5)}問") { requestSession(1) }, matchWrap(8))
+                rest.addView(secondaryButton("苦手を集中練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, matchWrap(8))
             }
-            rest.addView(label("苦手な問題（全${weak.size}問）", sizeBody, look.text), matchWrap(12))
-            val cards = LinearLayout(this).apply {
-                orientation = if (bigType) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            rest.addView(label(if (largeText) "苦手な問題の例" else "苦手な問題の例（全${weak.size}問から）", sizeBody, look.text), matchWrap(14))
+            weak.take(3).forEach { q ->
+                rest.addView(label("・${q.prompt}", sizeSmall, look.sub), matchWrap(6))
             }
-            weak.take(3).forEachIndexed { i, q ->
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    setPadding(dp(8), dp(12), dp(8), dp(10))
-                    background = solid(hex("#F0E0B6"), 6, look.accent, 3)
-                    if (!bigType) rotation = floatArrayOf(-2f, 1f, 2f)[i]
-                }
-                card.addView(EyeMark(this, Look.of(World.FORTUNE, dark, question = true)),
-                    LinearLayout.LayoutParams(dp(34), dp(20)))
-                card.addView(label(q.prompt, sizeSmall, look.bg).apply {
-                    gravity = Gravity.CENTER; maxLines = 4; ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-                cards.addView(card, if (bigType) matchWrap(8) else LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = dp(12) })
-            }
-            rest.addView(cards, matchWrap(10))
         }
         rest.addView(label(help, if (weak.isEmpty()) sizeBody else sizeSmall, look.sub, bodyLeading = true),
             matchWrap(if (weak.isEmpty()) 4 else 16))
@@ -1599,8 +1637,9 @@ class MainActivity : ComponentActivity() {
         ) { pickedGenre = it; start.text = ticket() }
         hero.lettering("カテゴリ", 20f, 16f, 110f, 34f, 24f, type.words(World.WHEEL), look.text)
         val main = column(top = 12, bottom = 8)
-        main.addView(start, matchWrap())
-        main.addView(quietButton("一覧から選ぶ") {
+        main.addView(label("ゴンドラをタップしてジャンルを選ぶ", sizeSmall, look.text).apply { gravity = Gravity.CENTER })
+        main.addView(start, matchWrap(8))
+        main.addView(secondaryButton("一覧から選ぶ") {
             notice("ジャンルを選ぶ", "覚えた問題数と全問題数を表示しています。") { close ->
                 Questions.categories.forEachIndexed { i, genre ->
                     val prefix = if (i == pickedGenre) "✓ " else ""
