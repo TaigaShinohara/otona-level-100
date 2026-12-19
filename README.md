@@ -9,8 +9,9 @@
 
 ## 技術とビルド
 
-- Android（Kotlin、View）、minSdk 26 / compileSdk・targetSdk 36。v0.24.1。
+- Android（Kotlin、View）、minSdk 26 / compileSdk・targetSdk 36。v0.25.0。
 - 見た目の方針は `docs/ART_DIRECTION.md`。同梱の書体6つは SIL OFL 1.1 で、全文は `app/src/main/assets/licenses/` にあります。
+- 効果音は `docs/SOUND.md`。ElevenLabsで作った13種類を `app/src/main/res/raw/` に同梱しています。スマホがサイレントやマナーのときは鳴りません。
 - アプリ本体はアカウント不要でネットワーク通信を行いません。出典・関連資料のリンクは、タップした場合に外部ブラウザで開きます。
 - 進捗は端末内のSharedPreferencesに保存し、クラウドバックアップと端末間の移行から除外します。正解時の振動に通常権限 `VIBRATE` を使います。
 - JDK、Gradle 8.14.6、Android SDK 36を使用します。アプリのビルドは JDK 17 以上で行えます（コードのJVMターゲットは17固定、`app/build.gradle.kts`）。ただし、Robolectricで Android SDK 36 を動かす `UiVerificationTest` は JDK 21 を要求するため、ユニットテスト全件を通すには JDK 21 が必要です。JDK 17 だけの環境では、このテストが `Android SDK 36 requires Java 21` で失敗し、ほかのテストは通ります。
