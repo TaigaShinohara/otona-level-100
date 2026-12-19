@@ -62,8 +62,8 @@ class UiVerificationTest {
         shadowOf(Looper.getMainLooper()).idle()
         val decor = activity.window.decorView
         val density = activity.resources.displayMetrics.density
-        val w = (360 * density).toInt()
-        val h = (640 * density).toInt()
+        val w = (activity.resources.configuration.screenWidthDp * density).toInt()
+        val h = (activity.resources.configuration.screenHeightDp * density).toInt()
         decor.measure(
             View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
@@ -159,6 +159,10 @@ class UiVerificationTest {
         assertTrue("verify button missing (texts=${texts(activity)})",
             texts(activity).any { it == "試しに一言出してみる" })
         assertFalse(texts(activity).any { it.contains("Exception") || it.contains("MlKit") || it.contains("考え中") })
+        if (texts(activity).contains("状態：確認できませんでした")) {
+            click(activity, "状態を再確認する")
+            assertNoCollapse(activity, "状態：")
+        }
         capture(activity, "ai-diagnostics")
     }
 
@@ -187,7 +191,7 @@ class UiVerificationTest {
             assertTabLabelsFit(activity)
             click(activity, "今日の5問をはじめる")
             click(activity, "ホーム")
-            assertButtonFullyVisible(activity, "つづきから（1問目）")
+            assertButtonFullyVisible(activity, "1問目から")
             capture(activity, "home-font200")
         } finally {
             RuntimeEnvironment.setFontScale(previous)
@@ -207,6 +211,7 @@ class UiVerificationTest {
             val tab = requireNotNull(findButton(activity, name)) { "tab missing: $name" }
             assertEquals("$name wrapped", 1, tab.lineCount)
             assertEquals("$name ellipsized", 0, tab.layout.getEllipsisCount(0))
+            assertEquals("$name truncated", name.length, tab.layout.getLineEnd(0))
         }
     }
 
@@ -223,7 +228,7 @@ class UiVerificationTest {
             allViews(activity.window.decorView).first {
                 it.contentDescription?.startsWith("地理・旅。") == true
             }.performClick()
-            click(activity, "このジャンルに挑戦")
+            click(activity, "地理・旅に挑戦")
         }
 
         chooseCategory()
@@ -334,6 +339,8 @@ class UiVerificationTest {
         assertEquals(0, store.xp)
         assertEquals(null, store.stateFor("sign1"))
         assertEquals("-", store.loadSession()?.results)
+        assertTrue(texts(activity).contains("全問スキップ"))
+        capture(activity, "result-skipped")
         assertTrue(texts(activity).any { it.contains("スキップ 1問") })
     }
 
@@ -434,8 +441,71 @@ class UiVerificationTest {
     fun reviewScreen_renders() {
         val a = launch()
         click(a, "復習")
-        assertNoCollapse(a, "復習", "今日の復習", "苦手")
+        assertNoCollapse(a, "復習", "今日の復習", "今日の5問をはじめる")
         capture(a, "review")
+    }
+
+    @Test
+    fun emptyReviewOffersStartThenResume() {
+        val a = launch()
+        click(a, "復習")
+        assertFalse(texts(a).any { it.contains("苦手 0問") })
+        click(a, "今日の5問をはじめる")
+        val saved = requireNotNull(ProgressStore(a).loadSession())
+        click(a, "復習")
+        click(a, "つづきから（1問目）")
+        assertEquals(saved, ProgressStore(a).loadSession())
+        assertNotNull(findButton(a, "とばす\n間違えたことにはなりません"))
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-xxhdpi")
+    fun narrowGenreListSelectsBeforeStarting() {
+        val a = launch()
+        click(a, "カテゴリ")
+        capture(a, "narrow-wheel")
+        assertButtonFullyVisible(a, "一覧から選ぶ")
+        click(a, "一覧から選ぶ")
+        val rows = allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+            .filterIsInstance<Button>().filter { it.text.contains(" / ") }
+        assertEquals(Questions.categories.size, rows.size)
+        assertTrue(rows.all { it.minHeight >= 48 * a.resources.displayMetrics.density })
+        pressInNotice(rows.single { it.text.contains("地理・旅") }.text.toString())
+        settle(a)
+        assertEquals(null, ProgressStore(a).loadSession())
+        click(a, "地理・旅に挑戦")
+        assertTrue(requireNotNull(ProgressStore(a).loadSession()).items.all {
+            Questions.byId(it.qid)?.category == "地理・旅"
+        })
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-xxhdpi")
+    fun narrowCardAtMaximumFontScale() {
+        val previous = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val card = launchWithQuestion("keigo3")
+            click(card, "カードをめくる")
+            val first = requireNotNull(findButton(card, "まだだった"))
+            val second = requireNotNull(findButton(card, "思い出せた"))
+            assertTrue(second.top >= first.bottom)
+            assertTabLabelsFit(card)
+            capture(card, "narrow-card200")
+            click(card, "思い出せた")
+            assertButtonFullyVisible(card, "結果を見る")
+            capture(card, "narrow-feedback200")
+            val headline = allViews(card.window.decorView).filterIsInstance<TextView>()
+                .first { it.isShown && it.isAccessibilityHeading && it.text.endsWith("！") }
+            val rect = Rect()
+            assertTrue("feedback heading is off-screen", headline.getGlobalVisibleRect(rect))
+            assertEquals("feedback clipped: ${headline.text}", headline.height, rect.height())
+            click(card, "結果を見る")
+            assertButtonFullyVisible(card, "ホームへ")
+            capture(card, "narrow-result200")
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
+        }
     }
 
     @Test
@@ -492,7 +562,7 @@ class UiVerificationTest {
             assertTabLabelsFit(home)
             capture(home, "beginner-home-font13")
             click(home, "復習")
-            assertTrue(texts(home).any { it.contains("今日の5問から始められます") })
+            assertTrue(texts(home).any { it == "今日の5問をはじめる" })
             capture(home, "beginner-review-font13")
             checkGolden(home, "review-font13")
             click(home, "ホーム")
@@ -568,11 +638,15 @@ class UiVerificationTest {
         val card = launchWithQuestion("keigo3")
         capture(card, "beginner-card")
         click(card, "カードをめくる")
+        assertTrue(texts(card).contains("思い出せましたか？"))
+        assertFalse(texts(card).any { it.contains("めくってください") })
         capture(card, "beginner-card-flipped")
         val quiz = launchWithQuestion("keigo1")
         val question = requireNotNull(Questions.byId("keigo1"))
         val wrong = question.choices.first { it != question.choices[question.answerIndex] }
         click(quiz, wrong)
+        val source = texts(quiz).first { it.startsWith("出典を開く") || it.startsWith("関連資料を開く") }
+        assertButtonFullyVisible(quiz, source)
         capture(quiz, "beginner-wrong")
     }
 

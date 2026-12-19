@@ -169,7 +169,8 @@ class ParkLookTest {
     private fun walk(suffix: String) {
         notice("park-notice0$suffix", "ホーム", "今日の5問を新しくはじめる")
         notice("park-notice1$suffix", "復習", "苦手だけ4問")
-        notice("park-notice2$suffix", "カテゴリ", "ことわざ。", "ことわざ に挑戦")
+        notice("park-notice2$suffix", "カテゴリ", "ことわざ。", "ことわざに挑戦")
+        notice("park-genre-list$suffix", "カテゴリ", "一覧から選ぶ")
         screen("park-cheer$suffix", ::progress) { tap(it, "応援の一言について") }
         screen("park-home$suffix", ::progress)
         screen("park-review$suffix", ::progress) { tap(it, "復習") }
