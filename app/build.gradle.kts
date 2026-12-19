@@ -36,8 +36,8 @@ android {
         applicationId = "com.taigashinohara.otonalevel100"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.24.1"
+        versionCode = 32
+        versionName = "0.25.0"
     }
 
     signingConfigs {
@@ -81,6 +81,8 @@ android {
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
+    // SoundPool reads these straight from the APK.
+    androidResources { noCompress += "flac" }
     testOptions {
         unitTests {
             // Robolectric needs the merged manifest/resources on the test classpath.

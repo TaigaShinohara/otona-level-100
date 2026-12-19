@@ -277,11 +277,17 @@ internal class WheelScene(
 internal class GateScene(context: Context, private val results: String) : ArtStage(context, 512f) {
     private var shown = results.length.toFloat()
 
-    fun reveal() {
+    /** [onGold] runs as each right answer's tooth starts to turn gold. */
+    fun reveal(onGold: () -> Unit) {
         if (context.motionOff()) return
+        var next = 0
         ValueAnimator.ofFloat(0f, results.length.toFloat()).apply {
             startDelay = 250L; duration = 240L * results.length
-            addUpdateListener { shown = it.animatedValue as Float; invalidate() }
+            addUpdateListener {
+                shown = it.animatedValue as Float
+                while (next < results.length && shown > next) if (results[next++] == '1') onGold()
+                invalidate()
+            }
             start()
         }
         shown = 0f

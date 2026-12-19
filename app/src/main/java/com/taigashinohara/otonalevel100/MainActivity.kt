@@ -28,6 +28,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.Lifecycle
 import java.time.LocalDate
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,9 @@ import kotlinx.coroutines.launch
 
 /**
  * Otona Level 100.
+ * v0.25.0: recorded sound effects (docs/SOUND.md) replace the synthesized
+ * chimes: answers, streaks, card flips, the result reveal and the owl.
+ *
  * v0.24.1: the rest of the park — notices, the cheer screen, the calendar
  * leaf, memory cards, road signs and tab icons drawn in the same hand.
  *
@@ -196,6 +200,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Sounds.load(this)
         onBackPressedDispatcher.addCallback(this, backToHome)
         root = FrameLayout(this)
 
@@ -524,7 +529,7 @@ class MainActivity : ComponentActivity() {
                 isClickable = true
                 isFocusable = true
                 contentDescription = if (selected) "$name 進化（選択中）" else "$name 進化にする"
-                setOnClickListener { store.evolutionPath = path; onPicked() }
+                setOnClickListener { store.evolutionPath = path; Sounds.play(this@MainActivity, Sfx.PATH_CHOSEN); onPicked() }
             }
             opt.addView(OwlPortrait(this, OwlForm(maxOf(3, form.stage), path, form.level)),
                 LinearLayout.LayoutParams(dp(92), dp(92)))
@@ -961,6 +966,7 @@ class MainActivity : ComponentActivity() {
             judgeRow.visibility = View.VISIBLE
         }
         flip = primaryButton("カードをめくる") {
+            Sounds.play(this, Sfx.CARD_FLIP)
             if (reduceMotion()) {
                 showBack()
             } else {
@@ -1025,18 +1031,14 @@ class MainActivity : ComponentActivity() {
             else -> if (q.type == QType.CARD) sChosen == 1 else sChosen == item.answerIndex
         }
         // Celebration (v0.13.0): correct answers feel good — a bounce on the
-        // winning button, a haptic tick and a soft chime; a level-up earns
+        // winning button, a haptic tick and a chime; a level-up earns
         // the fanfare. Wrong answers get none of it (never a punishment).
         if (correct && animateBar) {
             val target = if (q.type == QType.CARD) buttons?.getOrNull(1) else buttons?.getOrNull(item.answerIndex)
             if (target != null) bounce(target)
             Haptics.tick(this)
-            if (levelNow > levelBefore) {
-                Haptics.fanfare(this)
-                Chime.levelUp(this)
-            } else {
-                Chime.correct(this)
-            }
+            if (levelNow > levelBefore) Haptics.fanfare(this)
+            Sfx.forAnswer(true, levelNow > levelBefore, store.xp > xpBefore, sStreak, sCorrect)?.let { Sounds.play(this, it) }
         }
         watcher?.react(correct, animateBar)
         if (q.type != QType.CARD) {
@@ -1284,12 +1286,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Fanfare for the big finishes (v0.13.0): a level-up or a perfect
-        // set, once, when the set has just been completed.
-        if (justFinished && (leveledUp || (attempted > 0 && skipped == 0 && sCorrect == attempted))) {
-            Haptics.fanfare(this)
-            Chime.levelUp(this)
-        }
+        // When the teeth have turned; everything after them is timed from here.
+        val after = if (reduceMotion()) 0L else 350L + 240L * sItems.size
 
         // The owl — did it evolve? (v0.17.0)
         val form = owlForm(newLevel)
@@ -1307,7 +1305,7 @@ class MainActivity : ComponentActivity() {
                 owlTexts.addView(label("$stageName になった", sizeBody, look.text))
                 if (!reduceMotion()) {
                     owlView.scaleX = 0.5f; owlView.scaleY = 0.5f
-                    owlView.animate().scaleX(1f).scaleY(1f).setStartDelay(1250).setDuration(380)
+                    owlView.animate().scaleX(1f).scaleY(1f).setStartDelay(if (justFinished) after + 500 else 0).setDuration(380)
                         .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
                 }
             }
@@ -1347,8 +1345,7 @@ class MainActivity : ComponentActivity() {
         if (reduceMotion() || !justFinished) {
             bar.set(endProgress)
         } else {
-            hero.reveal()
-            val after = 350L + 240L * sItems.size
+            hero.reveal { if (onStage(hero)) Sounds.play(this, Sfx.STAR) }
             stageReveal(main, after)
             stageReveal(rest, after + 300)
             bar.set(startProgress)
@@ -1361,7 +1358,25 @@ class MainActivity : ComponentActivity() {
                 }
             }, after + 200)
         }
+
+        // Once, when the set has just been completed: the book on the shelf,
+        // then the one big sound, then the sparkle of a milestone.
+        if (!justFinished) return
+        fun cue(delayMs: Long, run: () -> Unit) = hero.postDelayed({ if (onStage(hero)) run() }, delayMs)
+        val graduated = afterGrads.indices.any { afterGrads[it] > sStartGrads.getOrElse(it) { _ -> afterGrads[it] } }
+        if (graduated) cue(after) { Sounds.play(this, Sfx.GRADUATE) }
+        val big = Sfx.forResult(sCorrect, leveledUp && title != LevelSystem.titleForLevel(startLevel), evolved)
+        val fanfare = leveledUp || (attempted > 0 && skipped == 0 && sCorrect == attempted)
+        cue(after + 350) {
+            if (fanfare) Haptics.fanfare(this)
+            if (big != null) Sounds.play(this, big)
+        }
+        if (leveledUp && (newLevel % 10 == 0 || OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel)))
+            cue(after + 350 + (big?.ms ?: 0)) { Sounds.play(this, Sfx.MILESTONE) }
     }
+
+    /** Still the screen the person is looking at? Late sounds check this first. */
+    private fun onStage(v: View): Boolean = v.isAttachedToWindow && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
     // ---------- Review (F): the crystal ball knows what comes back today ----------
     private fun showReview() {

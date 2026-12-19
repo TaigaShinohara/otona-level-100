@@ -1,18 +1,17 @@
 package com.taigashinohara.otonalevel100
 
 import android.content.Context
-import android.media.AudioFormat
+import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.AudioTrack
+import android.media.SoundPool
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import kotlin.math.PI
-import kotlin.math.sin
+import java.util.EnumMap
 
 /**
- * Celebration effects (v0.13.0, user request): haptics and a soft chime.
+ * Celebration effects (v0.13.0, user request): haptics and sounds.
  * Everything is best-effort and wrapped so a missing vibrator or a busy
  * audio device can never break the quiz flow. Wrong answers get nothing —
  * celebration is a reward, never a punishment signal.
@@ -72,55 +71,66 @@ object Haptics {
     }
 }
 
-/** Soft sine chimes synthesized on the fly — no audio assets needed. */
-object Chime {
-    private const val SAMPLE_RATE = 44100
+/** Every sound in the park. [ms] is how long it rings, so the next one can wait its turn. */
+enum class Sfx(val res: Int, val ms: Long) {
+    CORRECT_A(R.raw.sfx_correct_a, 500),
+    CORRECT_B(R.raw.sfx_correct_b, 500),
+    CORRECT_C(R.raw.sfx_correct_c, 500),
+    STREAK(R.raw.sfx_streak, 750),
+    LEVEL_UP(R.raw.sfx_level_up, 850),
+    SET_DONE(R.raw.sfx_perfect, 1400),
+    STAR(R.raw.sfx_star, 480),
+    CARD_FLIP(R.raw.sfx_card_flip, 110),
+    TITLE_UP(R.raw.sfx_title_up, 2150),
+    EVOLVE(R.raw.sfx_evolve, 1450),
+    MILESTONE(R.raw.sfx_milestone, 800),
+    GRADUATE(R.raw.sfx_graduate, 180),
+    PATH_CHOSEN(R.raw.sfx_path_chosen, 460);
 
-    private fun render(notes: List<Pair<Double, Int>>, gain: Double = 0.10): ShortArray {
-        val totalMs = notes.sumOf { it.second }
-        val out = ShortArray(SAMPLE_RATE * totalMs / 1000)
-        var offset = 0
-        for ((freq, ms) in notes) {
-            val n = SAMPLE_RATE * ms / 1000
-            for (i in 0 until n) {
-                // Short attack/decay envelope so the tone never clicks.
-                val env = minOf(1.0, i / (SAMPLE_RATE * 0.01), (n - i) / (SAMPLE_RATE * 0.03))
-                val v = sin(2 * PI * freq * i / SAMPLE_RATE) * gain * env
-                out[offset + i] = (v * Short.MAX_VALUE).toInt().toShort()
-            }
-            offset += n
+    companion object {
+        /** After an answer. A wrong one is always silent. [earned] is false for off-schedule practice. */
+        fun forAnswer(correct: Boolean, leveledUp: Boolean, earned: Boolean, streak: Int, nth: Int): Sfx? = when {
+            !correct -> null
+            leveledUp -> LEVEL_UP
+            // 3rd, 5th, 7th in a row; the plain chimes keep their turn in between.
+            earned && streak >= 3 && streak % 2 == 1 -> STREAK
+            else -> listOf(CORRECT_A, CORRECT_B, CORRECT_C)[Math.floorMod(nth - 1, 3)]
         }
-        return out
+
+        /** The one big sound of a finished set: the rarest thing that happened wins. */
+        fun forResult(correct: Int, titleUp: Boolean, evolved: Boolean): Sfx? = when {
+            evolved -> EVOLVE
+            titleUp -> TITLE_UP
+            correct > 0 -> SET_DONE
+            else -> null
+        }
+    }
+}
+
+/** Plays [Sfx] over whatever the phone is already playing. Best effort, like the haptics. */
+object Sounds {
+    internal var pool: SoundPool? = null
+        private set
+    private val ids = EnumMap<Sfx, Int>(Sfx::class.java)
+
+    /** Decoding takes a moment, so this runs when the app opens. */
+    fun load(context: Context) {
+        if (pool != null) return
+        try {
+            val p = SoundPool.Builder().setMaxStreams(6).setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            ).build()
+            for (s in Sfx.entries) ids[s] = p.load(context.applicationContext, s.res, 1)
+            pool = p
+        } catch (e: Exception) {
+            // Best effort only.
+        }
     }
 
-    private fun play(notes: List<Pair<Double, Int>>) {
-        Thread {
-            try {
-                val data = render(notes)
-                val track = AudioTrack(
-                    AudioManager.STREAM_MUSIC, SAMPLE_RATE,
-                    AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
-                    data.size * 2, AudioTrack.MODE_STATIC
-                )
-                track.write(data, 0, data.size)
-                track.play()
-                Thread.sleep(notes.sumOf { it.second }.toLong() + 120)
-                track.release()
-            } catch (e: Exception) {
-                // Best effort only.
-            }
-        }.start()
-    }
-
-    /** Two bright notes for a correct answer. Silent and vibrate modes stay quiet. */
-    fun correct(context: Context) {
+    /** Silent and vibrate modes stay quiet. */
+    fun play(context: Context, sfx: Sfx) {
         if (!SoundPolicy.allowsSound(context)) return
-        play(listOf(880.0 to 90, 1318.5 to 140))
-    }
-
-    /** Rising three notes for a level-up / perfect set. */
-    fun levelUp(context: Context) {
-        if (!SoundPolicy.allowsSound(context)) return
-        play(listOf(659.3 to 90, 880.0 to 90, 1318.5 to 200))
+        pool?.play(ids[sfx] ?: return, 1f, 1f, 1, 0, 1f)
     }
 }
