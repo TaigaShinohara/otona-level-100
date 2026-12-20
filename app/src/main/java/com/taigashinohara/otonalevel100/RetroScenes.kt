@@ -1,5 +1,9 @@
 package com.taigashinohara.otonalevel100
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ObjectAnimator
+import android.animation.StateListAnimator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Paint
@@ -7,6 +11,7 @@ import android.provider.Settings
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.view.animation.LinearInterpolator
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -20,11 +25,34 @@ private val LIQUIDS = listOf("#C23B22", "#DDA02F", "#2F7F78", "#7A4B8C", "#D9772
 internal fun Context.motionOff(): Boolean =
     Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
+/** Press depth is independent of the scale used by an answer or selected gondola. */
+internal fun View.parkPress() {
+    isSoundEffectsEnabled = false // SoundPool owns the timing, including silence on misses.
+    stateListAnimator = if (context.motionOff()) null else StateListAnimator().apply {
+        addState(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed),
+            ObjectAnimator.ofFloat(null, View.TRANSLATION_Y, 2f * resources.displayMetrics.density).setDuration(55))
+        addState(intArrayOf(), ObjectAnimator.ofFloat(null, View.TRANSLATION_Y, 0f).setDuration(90))
+    }
+}
+
+/** A small, single arrival. No invisible controls or input lock during transitions. */
+internal fun View.arrive(distanceDp: Float = 8f) {
+    if (context.motionOff()) return
+    animate().cancel()
+    translationY = distanceDp * resources.displayMetrics.density
+    alpha = 0.78f
+    animate().translationY(0f).alpha(1f).setDuration(155).setInterpolator(DecelerateInterpolator()).start()
+}
+
 /** G — the tonic poster. The bottle fills up towards the next level. */
 internal class TonicScene(
     context: Context, private val form: OwlForm, private val progress: Int,
     private val numbers: android.graphics.Typeface, private val dark: Boolean,
 ) : ArtStage(context, 414f) {
+    private var nod = 0f
+
+    fun greet() = accent { nod = it }
+
     override fun Pen.paint(x: Float, y: Float, w: Float, bottom: Float) {
         val line = hex("#143F45"); val tomato = hex("#C23B22")
         rect(x, y, w, bottom - y, if (dark) hex("#1D5156") else hex("#8DB9A0"))
@@ -32,7 +60,7 @@ internal class TonicScene(
         halftone(150f, 420f, 210f, line, 0.28f)
         owlJacket(form)
         // Pushed low enough that hat and crown stay clear of the level number.
-        at(42f, 162f, 1.1f) { owlHead(form, Costume.SALESMAN) }
+        at(42f, 162f + 7f * nod, 1.1f) { owlHead(form, Costume.SALESMAN, look = 5f * nod) }
         owlTie(form)
         path("M232 430q6-50 40-66", null, tomato, 34f)
         at(268f, 122f, 1.12f) {
@@ -86,6 +114,10 @@ internal class FortuneScene(context: Context, private val form: OwlForm) : ArtSt
     private val plum = hex("#1E0C18"); private val wine = hex("#8E1F2C"); private val wineDark = hex("#5A1220")
     private val brass = hex("#D3A24A"); private val green = hex("#8FE39A")
 
+    private var gleam = 0f
+
+    fun lightBall() = accent { gleam = it }
+
     private fun Pen.curtain(leftSide: Boolean) {
         val w = 84f; val h = 392f
         for (i in 0 until 5) {
@@ -108,7 +140,7 @@ internal class FortuneScene(context: Context, private val form: OwlForm) : ArtSt
         path("M96 392q4-120 99-124t99 124z", hex("#3B2A52"))
         at(100f, 96f, 0.95f) { owlHead(form, Costume.SEER) }
         circle(195f, 334f, 62f, hex("#17332C"))
-        glow(195f, 334f, 62f, green, 0.6f)
+        glow(195f, 334f, 62f + 16f * gleam, green, 0.6f + 0.3f * gleam)
         circle(195f, 334f, 62f, null, hex("#B7F2B4"), 3f)
         for (s in floatArrayOf(1f, -1f)) {
             c.save(); c.translate(195f, 0f); c.scale(s, 1f); c.translate(-195f, 0f)
@@ -153,6 +185,7 @@ internal class WheelScene(
     private val countText = lettering("", 130f, 258f, 130f, 36f, 28f, numbers, lamp)
     private val gondolas = names.mapIndexed { i, name ->
         Gondola(context, GENRE_GLYPHS[i], i, lit[i], words).apply {
+            isSoundEffectsEnabled = false
             setOnClickListener { pick(i) }
             contentDescription = "$name。覚えた問題 ${this@WheelScene.solved[i]}問 / 全${totals[i]}問"
         }.also { place(it, 171f, 222f, 48f, 48f) }
@@ -186,22 +219,28 @@ internal class WheelScene(
     }
 
     fun pick(i: Int) {
+        if (i == selected) return
+        // A second tap can land halfway through the first spin. Start at the drawn angle.
         val n = names.size
-        var d = i - selected
-        if (d > n / 2) d -= n
-        if (d < -n / 2) d += n
+        val from = turn
+        val to = i + n * Math.round((from - i) / n).toFloat()
         selected = i
-        val from = turn; val to = Math.round(turn) + d.toFloat()
         spin?.cancel()
         if (context.motionOff()) { turn = to } else {
             spin = ValueAnimator.ofFloat(from, to).apply {
-                duration = 600L; interpolator = DecelerateInterpolator(1.8f)
+                duration = 180L + (abs(to - from) * 22).toLong()
+                interpolator = DecelerateInterpolator(1.6f)
                 addUpdateListener { turn = it.animatedValue as Float; arrange(); invalidate() }
                 start()
             }
         }
         refresh()
         onPick(i)
+    }
+
+    override fun onDetachedFromWindow() {
+        spin?.cancel()
+        super.onDetachedFromWindow()
     }
 
     override fun Pen.paint(x: Float, y: Float, w: Float, bottom: Float) {
@@ -277,20 +316,38 @@ internal class WheelScene(
 internal class GateScene(context: Context, private val results: String) : ArtStage(context, 512f) {
     private var shown = results.length.toFloat()
 
-    /** [onGold] runs as each right answer's tooth starts to turn gold. */
-    fun reveal(onGold: () -> Unit) {
-        if (context.motionOff()) return
+    private var reveal: ValueAnimator? = null
+
+    /** Misses and skips never play a chime. */
+    fun reveal(onGold: () -> Unit, onFinish: () -> Unit) {
+        if (context.motionOff() || '1' !in results) {
+            onFinish()
+            return
+        }
         var next = 0
-        ValueAnimator.ofFloat(0f, results.length.toFloat()).apply {
-            startDelay = 250L; duration = 240L * results.length
+        shown = 0f
+        reveal = ValueAnimator.ofFloat(0f, results.length.toFloat()).apply {
+            startDelay = 80L
+            duration = 150L * results.length
+            interpolator = LinearInterpolator()
             addUpdateListener {
                 shown = it.animatedValue as Float
-                while (next < results.length && shown > next) if (results[next++] == '1') onGold()
+                while (next < results.length && shown > next) {
+                    if (results[next++] == '1') onGold()
+                }
                 invalidate()
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = onFinish()
+            })
             start()
         }
-        shown = 0f
+    }
+
+    override fun onDetachedFromWindow() {
+        reveal?.removeAllListeners()
+        reveal?.cancel()
+        super.onDetachedFromWindow()
     }
 
     override fun Pen.paint(x: Float, y: Float, w: Float, bottom: Float) {
@@ -429,6 +486,10 @@ internal class QuestionGround(context: Context, private val world: World) : View
 
 /** G — the salesman with a megaphone, for the cheer after a set. */
 internal class BarkerScene(context: Context, private val form: OwlForm, private val dark: Boolean) : ArtStage(context, 414f) {
+    private var nod = 0f
+
+    fun greet() = accent { nod = it }
+
     override fun Pen.paint(x: Float, y: Float, w: Float, bottom: Float) {
         val line = hex("#143F45"); val tomato = hex("#C23B22"); val cream = hex("#FFF9E3")
         rect(x, y, w, bottom - y, if (dark) hex("#1D5156") else hex("#8DB9A0"))
@@ -436,7 +497,7 @@ internal class BarkerScene(context: Context, private val form: OwlForm, private 
         halftone(130f, 420f, 210f, line, 0.28f)
         at(-14f, -12f) {
             owlJacket(form)
-            at(42f, 162f, 1.1f) { owlHead(form, Costume.SALESMAN) }
+            at(42f, 162f + 7f * nod, 1.1f) { owlHead(form, Costume.SALESMAN, look = 5f * nod) }
             owlTie(form)
         }
         path("M196 440q14-52 52-66", null, line, 44f)

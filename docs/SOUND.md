@@ -7,8 +7,13 @@ ElevenLabsのフロー「オトナレベル100 効果音（優先1）」（`IIex
 - 間違いには音を付けない。
 - スマホがサイレントかマナーモードなら鳴らさない。設定画面は足さない。
 - 聴いている音楽は止めず、上に重ねる。
-- 画面を離れたら、予約していた音は鳴らさない。
+- 画面を離れたら再生中の効果音を止め、復帰しても予約していた音は鳴らさない。
 - 大きな音は1セットに1つ。進化、称号、セット完了の順に、珍しいものだけを鳴らす。
+
+## 操作の手応え
+- タブ・次へ・カードは軽い刻み、開始と正解は押した感触、連続正解や進化は達成の感触。端末標準の触覚を使い、サイレントやタッチ操作の振動がオフのときは振動させない。
+- 観覧車は選び直した瞬間に8番を小さく短く鳴らす。90ms以内の連打と同じジャンルの再選択は鳴らさない。新しいセットの開始には12番を低く小さく使う。
+- 結果では金歯が増えるたびに少しずつ音を高くする。端末のアニメーションがオフなら金歯は最初から表示し、連続音を省く。どちらもすぐ次に進める。
 
 ## 音と場面
 
@@ -39,8 +44,8 @@ ElevenLabsのフロー「オトナレベル100 効果音（優先1）」（`IIex
 | --- | --- | --- | --- |
 | 14 全問正解 | 全問正解でセットを終えた。いまは6番と同じ音 | 2.0秒 | Triumphant little fairground flourish in A major, vibraphone and celesta run up to a bright glockenspiel chord, one soft hand bell on top, warm, joyful, close-mic, small room, no drums, no synth |
 | 15 瓶が満ちる | 卒業。棚が本から瓶に変わったので12番と差し替える | 0.8秒 | Thick syrup poured into a small glass bottle, pitch rising as it fills, ending with a tiny glass clink, close-mic, dry, no music |
-| 16 セット開始 | 「今日の5問をはじめる」など。いまは無音 | 0.5秒 | Cork popping softly out of a small glass medicine bottle, round and gentle, close-mic, dry, no music |
-| 17 観覧車 | カテゴリの観覧車でジャンルを選んだ。いまは無音 | 0.5秒 | Single soft wooden ratchet click of an old fairground wheel stopping at a notch, close-mic, dry, no music |
+| 16 セット開始 | 「今日の5問をはじめる」など。いまは12番を加工 | 0.5秒 | Cork popping softly out of a small glass medicine bottle, round and gentle, close-mic, dry, no music |
+| 17 観覧車 | カテゴリの観覧車でジャンルを選んだ。いまは8番を加工 | 0.5秒 | Single soft wooden ratchet click of an old fairground wheel stopping at a notch, close-mic, dry, no music |
 | 18 Lv.100到達 | 一度だけの到達。いまは9番と11番 | 3.5秒 | Grand but gentle finale in A major, old fairground music box melody blooming into vibraphone, celesta and warm strings, resolving on a long shimmering chord, no drums, no synth |
 
 間違い、とばす、タブの切り替え、お知らせには、音を足さない。
