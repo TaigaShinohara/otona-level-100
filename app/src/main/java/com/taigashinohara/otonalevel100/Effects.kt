@@ -6,6 +6,9 @@ import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import java.util.EnumMap
@@ -22,18 +25,53 @@ object SoundPolicy {
     }
 }
 
-/** Use the device's own tactile patterns, including its intensity and accessibility settings. */
-internal enum class TouchCue { STEP, PRESS, REWARD }
+internal enum class TouchCue { STEP, PRESS, CORRECT, REWARD, LEVEL_UP }
+
+internal fun Sfx.answerCue(): TouchCue = when (this) {
+    Sfx.LEVEL_UP -> TouchCue.LEVEL_UP
+    Sfx.STREAK -> TouchCue.REWARD
+    else -> TouchCue.CORRECT
+}
 
 internal fun View.pulse(cue: TouchCue = TouchCue.STEP) {
     if (!isAttachedToWindow || !isHapticFeedbackEnabled) return
     val effect = when (cue) {
-        TouchCue.STEP -> HapticFeedbackConstants.CLOCK_TICK
-        TouchCue.PRESS -> HapticFeedbackConstants.VIRTUAL_KEY
-        TouchCue.REWARD -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
+        TouchCue.STEP -> HapticFeedbackConstants.VIRTUAL_KEY
+        TouchCue.PRESS -> HapticFeedbackConstants.CONTEXT_CLICK
+        else -> {
+            if (Build.VERSION.SDK_INT >= 33 && playAccent(cue)) return
+            if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
             else HapticFeedbackConstants.CONTEXT_CLICK
+        }
     }
     performHapticFeedback(effect)
+}
+
+// USAGE_TOUCH keeps the system's touch intensity and opt-out in effect even in silent mode.
+@android.annotation.TargetApi(33)
+private fun View.playAccent(cue: TouchCue): Boolean {
+    val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return false
+    if (!vibrator.hasVibrator()) return false
+    val effect = when (cue) {
+        TouchCue.CORRECT -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+        TouchCue.REWARD, TouchCue.LEVEL_UP -> {
+            val click = VibrationEffect.Composition.PRIMITIVE_CLICK
+            if (!vibrator.areAllPrimitivesSupported(click)) return false
+            val rhythm = VibrationEffect.startComposition()
+            if (cue == TouchCue.LEVEL_UP) {
+                rhythm.addPrimitive(click, 0.55f)
+                    .addPrimitive(click, 0.8f, 50)
+                    .addPrimitive(click, 1f, 65)
+            } else {
+                rhythm.addPrimitive(click, 0.7f)
+                    .addPrimitive(click, 1f, 50)
+            }
+            rhythm.compose()
+        }
+        else -> return false
+    }
+    vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+    return true
 }
 
 /** Every sound in the park. [ms] is how long it rings, so the next one can wait its turn. */
