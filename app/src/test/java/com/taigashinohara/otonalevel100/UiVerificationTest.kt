@@ -554,8 +554,31 @@ class UiVerificationTest {
         assertEquals(bottom, bounds.bottom)
         click(a, q.choices.last())
         assertButtonFullyVisible(a, "結果を見る")
+        assertButtonFullyVisible(a, "詳しく見る")
         scroll.scrollTo(0, scroll.getChildAt(0).height)
         assertButtonFullyVisible(a, "詳しく見る")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-xxhdpi")
+    fun longAnswerStartsAtTheHeadlineAfterScrollingToTheLastChoice() {
+        val previous = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val a = launchWithQuestion("law9")
+            val scroll = allViews(a.window.decorView).filterIsInstance<ScrollView>().single()
+            scroll.scrollTo(0, scroll.getChildAt(0).height)
+            settle(a)
+            click(a, requireNotNull(Questions.byId("law9")).choices.last())
+            val headline = allViews(scroll).filterIsInstance<TextView>().single { it.text.startsWith("正解は") }
+            val visible = Rect()
+            assertTrue(headline.getLocalVisibleRect(visible))
+            assertEquals(0, visible.top)
+            assertButtonFullyVisible(a, "詳しく見る")
+            assertButtonFullyVisible(a, "結果を見る")
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
+        }
     }
 
     @Test
@@ -681,6 +704,56 @@ class UiVerificationTest {
         } finally {
             RuntimeEnvironment.setFontScale(previous)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    fun enlargedAnswerActionsStayVisibleInStudyAndPractice() {
+        val previous = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(1.3f)
+            for ((id, mode) in listOf("sign6" to 0, "biz2" to 0, "oseibo1" to 1)) {
+                val first = launchWithQuestion(id)
+                val store = ProgressStore(first)
+                store.saveSession(requireNotNull(store.loadSession()).copy(mode = mode))
+                first.finish()
+                val a = launch()
+                val question = requireNotNull(Questions.byId(id))
+                assertEquals(null, findButton(a, "詳しく見る"))
+                click(a, question.choices[if (mode == 0) question.answerIndex else 3])
+                assertButtonFullyVisible(a, "詳しく見る")
+                assertButtonFullyVisible(a, "結果を見る")
+                val details = requireNotNull(findButton(a, "詳しく見る"))
+                val scroll = allViews(a.window.decorView).filterIsInstance<ScrollView>().single()
+                assertFalse(allViews(scroll).contains(details))
+                a.finish()
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
+        }
+    }
+
+    @Test
+    fun keyboardStartsOnTheQuestionActionAfterEachTransition() {
+        val before = launchWithQuestion("keigo1")
+        val store = ProgressStore(before)
+        val saved = requireNotNull(store.loadSession())
+        store.saveSession(saved.copy(items = saved.items + ProgressStore.SavedItem("keigo3", emptyList())))
+        before.finish()
+        val a = launch()
+        val q = requireNotNull(Questions.byId("keigo1"))
+        click(a, "ホーム")
+        val resume = allViews(a.window.decorView).filterIsInstance<Button>()
+            .single { it.text.contains("のつづき") && it.isShown }
+        assertTrue(resume.requestFocusFromTouch())
+        click(a, resume.text.toString())
+        assertTrue(requireNotNull(findButton(a, q.choices.first())).hasFocus())
+        click(a, q.choices.first())
+        assertTrue(requireNotNull(findButton(a, "詳しく見る")).hasFocus())
+        click(a, "次へ")
+        assertTrue(requireNotNull(findButton(a, "カードをめくる")).hasFocus())
+        click(a, "カードをめくる")
+        assertTrue(requireNotNull(findButton(a, "まだだった")).hasFocus())
     }
 
     @Test

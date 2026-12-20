@@ -30,6 +30,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.doOnLayout
 import androidx.lifecycle.Lifecycle
 import java.time.LocalDate
 import kotlin.random.Random
@@ -1013,37 +1017,35 @@ class MainActivity : ComponentActivity() {
 
         // Keep the question at the same height when answers give way to the explanation.
         val short = resources.configuration.screenHeightDp < 700
+        val enlarged = resources.configuration.fontScale >= 1.3f
         val quizInset = ((resources.configuration.screenHeightDp - 700) / 4).coerceIn(4, 64)
-        val scrollCol = column(side = 0, top = if (largeText || q.figure.isNotEmpty() || q.type == QType.CARD) 4 else quizInset, bottom = 4).apply {
+        val scrollCol = column(side = 0, top = if (enlarged || q.figure.isNotEmpty() || q.type == QType.CARD) 4 else quizInset, bottom = 4).apply {
             if (q.type == QType.CARD) gravity = Gravity.CENTER_VERTICAL
         }
         if (q.type != QType.CARD) {
             if (q.figure.isNotEmpty()) {
                 // UX3-02: a card carries its own prompt and figure, so this is quiz-only.
-                val side = dp(if (short) 76 else 104)
+                val side = dp(if (short || enlarged) 76 else 104)
                 scrollCol.addView(SignView(this, q.figure), LinearLayout.LayoutParams(side, side).apply {
                     gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(6)
                 })
             }
-            scrollCol.addView(heading(q.prompt).apply { setLineSpacing(0f, if (largeText) 1.05f else 1.2f) })
+            scrollCol.addView(heading(q.prompt).apply { setLineSpacing(0f, if (enlarged) 1.05f else 1.2f) })
         }
 
-        val feedback = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
+        val feedback = AnswerFeedback(q)
         val nextBtn = quietButton(advanceLabel()) { goNext() }
-        val controls = if (q.type == QType.CARD) {
-            column(side = 0).also { buildCard(item, scrollCol, feedback, nextBtn, miniBar, it) }
+        val controls = if (q.type == QType.CARD) column(side = 0) else null
+        val focus = if (controls != null) {
+            buildCard(item, scrollCol, feedback, nextBtn, miniBar, controls)
         } else {
-            buildQuiz(item, scrollCol, feedback, nextBtn, miniBar)
-            null
+            QuestionFocus(buildQuiz(item, scrollCol, feedback, nextBtn, miniBar), scrollCol.getChildAt(0))
         }
         scrollCol.addView(feedback)
 
-        val body = column(side = if (largeText) 14 else 20,
-            top = if (paper) 12 else if (short) 4 else 10, bottom = if (paper) 20 else 12)
+        val body = column(side = if (enlarged) 14 else 20,
+            top = if (enlarged) 4 else if (paper) 12 else if (short) 4 else 10,
+            bottom = if (enlarged) 8 else if (paper) 20 else 12)
         // Measure all four options before restoring a saved answer so both states use
         // the same space. Reserve the tabs, system insets, header and action row first.
         val denseQuiz = if (controls == null) {
@@ -1061,8 +1063,16 @@ class MainActivity : ComponentActivity() {
             isVerticalScrollBarEnabled = true
             isScrollbarFadingEnabled = false
             addView(scrollCol)
+            // The old choice offset can land midway through a long answer.
+            // Wait for the first visible layout of the initially hidden feedback.
+            feedback.doOnLayout {
+                if (scrollY > it.top || it.top + feedback.getChildAt(0).bottom > scrollY + height) {
+                    scrollTo(0, it.top)
+                }
+            }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        body.addView(nextBtn, matchWrap(4))
+        body.addView(feedback.details, matchWrap(4))
+        body.addView(nextBtn, matchWrap(6))
         if (controls != null) body.addView(controls, matchWrap())
 
         val strip = WatcherStrip(this, world, owlForm(levelNow), dark)
@@ -1072,12 +1082,12 @@ class MainActivity : ComponentActivity() {
             // Leave the paper its room on small phones and with large type.
             strip.maxHeight = dp(when {
                 shallow -> 16
-                largeText || denseQuiz -> 42
+                enlarged || denseQuiz -> 42
                 resources.configuration.screenHeightDp < 720 -> 80
                 else -> 132
             })
         } else {
-            if (short || denseQuiz) strip.maxHeight = dp(84)
+            if (short || enlarged || denseQuiz) strip.maxHeight = dp(84)
             top.addView(header, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -1093,16 +1103,34 @@ class MainActivity : ComponentActivity() {
         setContent(page, ground = Look.of(world, dark).bg) {
             strip.topInset = it
             if (!headerBelowArt) {
-                val compact = short || denseQuiz
+                val compact = short || enlarged || denseQuiz
                 header.setPadding(dp(20), dp(if (compact) 4 else 14) + it, 0, dp(if (compact) 8 else 20))
             }
         }
 
         if (sAnswered) renderAnswered(item, feedback, nextBtn, scrollCol, animateBar = false)
         else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) scrollCol.arrive()
+
+        // Removing the previous page otherwise transfers keyboard focus to the tab bar.
+        val action = if (sAnswered) feedback.details else focus.action
+        action.isFocusedByDefault = true
+        action.doOnLayout {
+            if (!it.isInTouchMode) it.requestFocus()
+        }
+        // Mark the new pane and suggest a reading start without overriding TalkBack.
+        val start = if (sAnswered) feedback.getChildAt(0) else focus.prompt
+        ViewCompat.setAccessibilityDelegate(start, object : AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.setRequestInitialAccessibilityFocus(true)
+            }
+        })
+        ViewCompat.setAccessibilityPaneTitle(page, "${q.category}、${sIndex + 1}問目")
     }
 
-    private fun buildQuiz(item: SItem, col: LinearLayout, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
+    private data class QuestionFocus(val action: Button, val prompt: View)
+
+    private fun buildQuiz(item: SItem, col: LinearLayout, feedback: AnswerFeedback, nextBtn: Button, miniBar: LevelBar): Button {
         val buttons = mutableListOf<Button>()
         item.choices.forEachIndexed { i, choice ->
             val b = choiceButton(choice) { onQuizAnswered(item, i, buttons, feedback, nextBtn, miniBar) }
@@ -1111,9 +1139,10 @@ class MainActivity : ComponentActivity() {
             col.addView(b, matchWrap(8))
         }
         col.tag = buttons
+        return buttons.first()
     }
 
-    private fun buildCard(item: SItem, col: LinearLayout, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar, controls: LinearLayout) {
+    private fun buildCard(item: SItem, col: LinearLayout, feedback: AnswerFeedback, nextBtn: Button, miniBar: LevelBar, controls: LinearLayout): QuestionFocus {
         val q = item.q
         val hint = label("答えを思い浮かべてから、めくってください", sizeSmall, look.sub).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -1164,9 +1193,18 @@ class MainActivity : ComponentActivity() {
         col.addView(judgePrompt, matchWrap(12))
         controls.addView(judgeRow, matchWrap(6))
 
-        fun judge(remembered: Boolean) {
+        fun hideJudgement() {
             judgePrompt.visibility = View.GONE
             controls.visibility = View.GONE
+            if (largeText) {
+                hint.visibility = View.GONE
+                (cardBox.layoutParams as LinearLayout.LayoutParams).topMargin = 0
+                cardBox.setPadding(dp(12), dp(4), dp(12), dp(4))
+            }
+        }
+
+        fun judge(remembered: Boolean) {
+            hideJudgement()
             onCardJudged(item, remembered, feedback, nextBtn, miniBar)
         }
         notYet.setOnClickListener { judge(false) }
@@ -1183,6 +1221,7 @@ class MainActivity : ComponentActivity() {
             mark?.visibility = View.GONE
             backText.visibility = View.VISIBLE
             judgeRow.visibility = View.VISIBLE
+            if (controls.isAttachedToWindow && !controls.isInTouchMode) notYet.requestFocus()
         }
         flip = primaryButton("カードをめくる") {
             sCardRevealed = true
@@ -1205,13 +1244,11 @@ class MainActivity : ComponentActivity() {
         }
         controls.addView(flip, matchWrap(6))
         if (sAnswered || sCardRevealed) showBack()
-        if (sAnswered) {
-            judgePrompt.visibility = View.GONE
-            controls.visibility = View.GONE
-        }
+        if (sAnswered) hideJudgement()
+        return if (sCardRevealed) QuestionFocus(notYet, backText) else QuestionFocus(flip, frontText)
     }
 
-    private fun onQuizAnswered(item: SItem, chosen: Int, buttons: List<Button>, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
+    private fun onQuizAnswered(item: SItem, chosen: Int, buttons: List<Button>, feedback: AnswerFeedback, nextBtn: Button, miniBar: LevelBar) {
         if (sAnswered) return
         sAnswered = true
         sChosen = chosen
@@ -1222,7 +1259,7 @@ class MainActivity : ComponentActivity() {
         renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, buttons = buttons, miniBar = miniBar)
     }
 
-    private fun onCardJudged(item: SItem, remembered: Boolean, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
+    private fun onCardJudged(item: SItem, remembered: Boolean, feedback: AnswerFeedback, nextBtn: Button, miniBar: LevelBar) {
         if (sAnswered) return
         sAnswered = true
         sCardRevealed = false
@@ -1235,7 +1272,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderAnswered(
-        item: SItem, feedback: LinearLayout, nextBtn: Button, scrollCol: LinearLayout?,
+        item: SItem, feedback: AnswerFeedback, nextBtn: Button, scrollCol: LinearLayout?,
         animateBar: Boolean, xpBefore: Int = store.xp, levelBefore: Int = currentLevel(xpBefore),
         buttons: List<Button>? = null, miniBar: LevelBar? = null,
     ) {
@@ -1284,6 +1321,9 @@ class MainActivity : ComponentActivity() {
             levelNow.takeIf { it > levelBefore }, animateBar)
         nextBtn.text = advanceLabel()
         asPrimary(nextBtn)
+        if (animateBar && !nextBtn.isInTouchMode) {
+            feedback.details.doOnLayout { it.requestFocus() }
+        }
     }
 
     /** Small celebratory bounce (v0.13.0); skipped when motion is reduced. */
@@ -1344,7 +1384,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showFeedback(
-        item: SItem, correct: Boolean, feedback: LinearLayout, xpGain: Int,
+        item: SItem, correct: Boolean, feedback: AnswerFeedback, xpGain: Int,
         newLevel: Int?, animate: Boolean,
     ) {
         val q = item.q
@@ -1365,12 +1405,23 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val explanation = label(q.explanation, sizeBody, look.text, bodyLeading = true).apply {
-            maxLines = if (largeText || look.world == World.FORTUNE || resources.configuration.screenHeightDp < 700) 3 else 5
+            maxLines = if (resources.configuration.fontScale >= 1.3f || look.world == World.FORTUNE || resources.configuration.screenHeightDp < 700) 3 else 5
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         feedback.addView(explanation)
         if (animate && !reduceMotion()) explanation.arrive(4f)
-        feedback.addView(secondaryButton("詳しく見る") {
+        feedback.details.visibility = View.VISIBLE
+    }
+
+    // Keep both actions outside the scrolling explanation, including on session restore.
+    private inner class AnswerFeedback(q: Question) : LinearLayout(this@MainActivity) {
+        init {
+            orientation = VERTICAL
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+
+        val details = secondaryButton("詳しく見る") {
             val reference = QuestionSources.referenceFor(q)
             val prefix = if (reference.isSource) "出典" else "関連資料"
             notice("解説", q.explanation) { close ->
@@ -1385,7 +1436,7 @@ class MainActivity : ComponentActivity() {
                 }, matchWrap(12))
                 addView(quietButton("閉じる") { close() }, matchWrap(6))
             }
-        }, matchWrap(8))
+        }.apply { visibility = View.GONE }
     }
 
     private fun goNext() {
