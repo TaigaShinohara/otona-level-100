@@ -2,6 +2,9 @@ package com.taigashinohara.otonalevel100
 
 import android.media.AudioManager
 import android.os.Looper
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
@@ -101,15 +104,39 @@ class SfxTest {
         for (mode in listOf(AudioManager.RINGER_MODE_NORMAL, AudioManager.RINGER_MODE_VIBRATE, AudioManager.RINGER_MODE_SILENT)) {
             audio.ringerMode = mode
             view.pulse()
-            assertEquals(HapticFeedbackConstants.CLOCK_TICK, shadowOf(view).lastHapticFeedbackPerformed())
-            view.pulse(TouchCue.PRESS)
             assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, shadowOf(view).lastHapticFeedbackPerformed())
+            view.pulse(TouchCue.PRESS)
+            assertEquals(HapticFeedbackConstants.CONTEXT_CLICK, shadowOf(view).lastHapticFeedbackPerformed())
             view.pulse(TouchCue.REWARD)
             assertEquals(HapticFeedbackConstants.CONFIRM, shadowOf(view).lastHapticFeedbackPerformed())
         }
         view.isHapticFeedbackEnabled = false
         view.pulse()
         assertEquals(HapticFeedbackConstants.CONFIRM, shadowOf(view).lastHapticFeedbackPerformed())
+    }
+
+    @Test
+    fun successAccentsUseTouchAndBuildUpToThreeBeatsInSilentMode() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.getSystemService(AudioManager::class.java).ringerMode = AudioManager.RINGER_MODE_SILENT
+        val view = a.window.decorView
+        val motor = shadowOf(a.getSystemService(VibratorManager::class.java).defaultVibrator)
+        motor.setHasVibrator(true)
+        motor.setSupportedPrimitives(listOf(VibrationEffect.Composition.PRIMITIVE_CLICK))
+        view.pulse(Sfx.CORRECT_A.answerCue())
+        // On API 35 Robolectric records even predefined effects as composed segments.
+        assertEquals(1, motor.pattern.size)
+        view.pulse(Sfx.STREAK.answerCue())
+        assertEquals(listOf(0, 50), motor.primitiveSegmentsInPrimitiveEffects.map { it.delay })
+        view.pulse(Sfx.LEVEL_UP.answerCue())
+        val beats = motor.primitiveSegmentsInPrimitiveEffects
+        assertEquals(listOf(0, 50, 65), beats.map { it.delay })
+        assertEquals(listOf(0.55f, 0.8f, 1f), beats.map { it.scale })
+        val attributes = motor.vibrationAttributesFromLastVibration as VibrationAttributes
+        assertEquals(VibrationAttributes.USAGE_TOUCH, attributes.usage)
+        view.isHapticFeedbackEnabled = false
+        view.pulse(TouchCue.CORRECT)
+        assertEquals(3, motor.pattern.size)
     }
 
     @Test

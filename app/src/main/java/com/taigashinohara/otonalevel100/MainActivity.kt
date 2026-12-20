@@ -1209,7 +1209,7 @@ class MainActivity : ComponentActivity() {
             val target = if (q.type == QType.CARD) buttons?.getOrNull(1) else buttons?.getOrNull(item.answerIndex)
             if (target != null) bounce(target)
             Sfx.forAnswer(true, levelNow > levelBefore, store.xp > xpBefore, sStreak, sCorrect)?.let {
-                content.pulse(if (it == Sfx.LEVEL_UP || it == Sfx.STREAK) TouchCue.REWARD else TouchCue.PRESS)
+                content.pulse(it.answerCue())
                 Sounds.play(this, it)
             }
         }
