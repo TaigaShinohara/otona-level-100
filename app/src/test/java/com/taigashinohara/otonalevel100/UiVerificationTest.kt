@@ -351,6 +351,8 @@ class UiVerificationTest {
         val reopened = launch()
         click(reopened, "結果を見る")
         assertTrue(texts(reopened).containsAll(listOf("レベルアップ！", "Lv. 2")))
+        assertEquals(1, texts(reopened).count { it.contains("問中") && it.contains("正解") })
+        assertTrue(texts(reopened).contains(question.category))
         capture(reopened, "level-up")
     }
 
@@ -463,6 +465,18 @@ class UiVerificationTest {
         assertTrue(texts(home).any {
             it.contains("よく来たね") || it.contains("はじめの1週間") || it.contains("レベルは下がりません")
         })
+    }
+
+    @Test
+    fun shelfOpensTheCategoryPickerWithoutStartingASet() {
+        val activity = launch()
+        val shelf = allViews(activity.window.decorView).single {
+            it.contentDescription?.toString() == "ジャンルの進み具合。カテゴリを開く"
+        }
+        assertTrue(shelf.isFocusable && shelf.performClick())
+        settle(activity)
+        assertButtonFullyVisible(activity, "一覧から選ぶ")
+        assertEquals(null, ProgressStore(activity).loadSession())
     }
 
     @Test
@@ -681,7 +695,7 @@ class UiVerificationTest {
             val home = launch()
             assertEquals(1.3f, home.resources.configuration.fontScale, 0.01f)
             assertButtonFullyVisible(home, "今日の5問をはじめる")
-            assertButtonFullyVisible(home, "かるく3問で はじめる")
+            assertButtonFullyVisible(home, "かるく3問")
             assertTrue(texts(home).any { it.contains("レベルは下がりません") })
             assertFalse(texts(home).any { it.contains("段が1つ下がる") || it.contains("レベルアップ") })
             assertTabLabelsFit(home)
