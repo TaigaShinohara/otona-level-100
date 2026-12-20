@@ -1,3 +1,5 @@
+import java.security.KeyStore
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -8,24 +10,36 @@ plugins {
     id("io.github.takahirom.roborazzi") version "1.35.0"
 }
 
-// Signing policy (decided v0.21.3): debug and release use DIFFERENT keys.
-// - debug: persistent key .local/otona.keystore (storePassword/keyAlias/
-//   keyPassword in .local/signing.properties), so dev installs can be updated
-//   in place even after the build machine is replaced.
-// - release: dedicated key referenced by release.* keys in the same file
-//   (see README). A leaked/shared debug key must never be the store key.
-// All of .local/ is git-ignored; secrets never enter the repository.
-val signingPropsFile = rootProject.file(".local/signing.properties")
-val signingProps = Properties().apply {
-    if (signingPropsFile.exists()) signingPropsFile.inputStream().use { load(it) }
+// Keep development keys separate from the Play upload key.
+// A public checkout without credentials can still run tests and build locally.
+fun com.android.build.api.dsl.ApkSigningConfig.useDedicatedKey(
+    path: String,
+    expectedSha256: String,
+) {
+    val key = rootProject.file(".local/$path.keystore")
+    val settings = key.resolveSibling("signing.properties")
+    check(key.isFile && settings.isFile) { "Incomplete signing files for $name" }
+    val props = Properties().apply { settings.inputStream().use { load(it) } }
+    fun required(field: String) = props.getProperty(field)?.takeIf { it.isNotBlank() }
+        ?: throw GradleException("Missing $field for $name")
+    val alias = required("keyAlias")
+    val password = required("storePassword")
+    val store = KeyStore.getInstance("PKCS12")
+    key.inputStream().use { store.load(it, password.toCharArray()) }
+    check(store.isKeyEntry(alias)) { "Missing signing key for $name" }
+    val fingerprint = MessageDigest.getInstance("SHA-256")
+        .digest(store.getCertificate(alias).encoded).joinToString("") { "%02x".format(it) }
+    check(fingerprint == expectedSha256) { "Unexpected signing certificate for $name" }
+    storeFile = key
+    storePassword = password
+    keyAlias = alias
+    keyPassword = required("keyPassword")
 }
-val releaseStoreFilePath = signingProps.getProperty("release.storeFile") ?: ".local/release.keystore"
-val hasReleaseSigning = signingPropsFile.exists() &&
-    rootProject.file(releaseStoreFilePath).exists() &&
-    listOf("release.storePassword", "release.keyAlias", "release.keyPassword")
-        .all { !signingProps.getProperty(it).isNullOrBlank() }
-val hasPersistentSigning = signingPropsFile.exists() &&
-    rootProject.file(".local/otona.keystore").exists()
+
+val hasReleaseSigning = rootProject.file(".local/otona-level-100.keystore").exists() ||
+    rootProject.file(".local/signing.properties").exists()
+val hasPersistentSigning = rootProject.file(".local/debug/otona-level-100-debug.keystore").exists() ||
+    rootProject.file(".local/debug/signing.properties").exists()
 
 android {
     namespace = "com.taigashinohara.otonalevel100"
@@ -43,18 +57,12 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = rootProject.file(releaseStoreFilePath)
-                storePassword = signingProps.getProperty("release.storePassword")
-                keyAlias = signingProps.getProperty("release.keyAlias")
-                keyPassword = signingProps.getProperty("release.keyPassword")
+                useDedicatedKey("otona-level-100", "f96b236a6083e73f3d9170bb249ef50cd91a017c034cc425fe7c0bce7a1e0caf")
             }
         }
         if (hasPersistentSigning) {
             create("persistent") {
-                storeFile = rootProject.file(".local/otona.keystore")
-                storePassword = signingProps.getProperty("storePassword")
-                keyAlias = signingProps.getProperty("keyAlias")
-                keyPassword = signingProps.getProperty("keyPassword")
+                useDedicatedKey("debug/otona-level-100-debug", "ffa82b0db42169e4fc5875f94b01b46783dee0426adc94b5dd80d9cefbbf43e3")
             }
         }
     }

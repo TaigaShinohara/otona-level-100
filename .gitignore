@@ -1,5 +1,10 @@
 # Signing keys and local secrets — NEVER commit
 .local/
+*.keystore
+*.jks
+*.p12
+key.properties
+signing.properties
 local.properties
 
 # Build outputs

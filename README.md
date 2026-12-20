@@ -18,23 +18,26 @@
 - ビルドは `./build.sh :app:assembleDebug :app:lintDebug`。`build.sh` は上記VMでは専用のJDK・SDK・ミラー・排他ロックを設定し、無い環境ではそのまま `gradle` を実行します（パスは `GRADLE_BIN`、JDKは `JAVA_HOME`、SDKは `ANDROID_HOME` で指定）。
 - テストは `./run_tests.sh`。ビルドVM（JDK 21を同梱）では Gradle のテスト実行が失敗するため、JUnitCore を直接実行します。それ以外の環境（Macなど）では `./build.sh :app:testDebugUnitTest` に切り替わるので、`JAVA_HOME` に JDK 21 を指定してください。
 - 署名鍵はリポジトリに含めません。
-- releaseビルドはR8（コード縮小・難読化）とリソース縮小を有効にしています。ルールは `app/proguard-rules.pro` です。
+- 端末AIとの互換性のため、releaseビルドではR8とリソース縮小を無効にしています。
 
-## 署名鍵（debugとreleaseは別の鍵）
+## Androidの署名鍵
 
-鍵と設定は `.local/`（git管理外）だけに置きます。値はコミット・表示・記録しないでください。
+開発用と配布用の鍵を分けています。Google Play App Signing を利用する場合、release 用の鍵をアップロード鍵として使います。
 
-- debug用: `.local/otona.keystore`。`.local/signing.properties` の `storePassword` / `keyAlias` / `keyPassword` で指定します。端末を替えても同じ鍵で上書きインストールできます。
-- release用: 別の鍵 `.local/release.keystore`（置き場所は `release.storeFile` で変更可）。同じ `signing.properties` に次のキーを書きます。
-  - `release.storeFile`（省略時は `.local/release.keystore`）
-  - `release.storePassword`
-  - `release.keyAlias`
-  - `release.keyPassword`
-- release用の鍵が未設定なら、`assembleRelease` は署名なしAPK（`app-release-unsigned.apk`）になります。debug鍵では署名しません。
-- 鍵の作成例（`.local/` の中で一度だけ実行。既存の鍵は上書きしないこと）:
+| 用途 | 1Password の Developer 保管庫の項目名 | 鍵ファイル |
+| --- | --- | --- |
+| debug | `otona-level-100-debug / Android署名 / 現役` | `.local/debug/otona-level-100-debug.keystore` |
+| release | `otona-level-100 / Android署名 / 現役` | `.local/otona-level-100.keystore` |
 
-```bash
-keytool -genkeypair -v -keystore .local/release.keystore -alias <alias> -keyalg RSA -keysize 4096 -validity 10000
-```
+### 証明書の SHA-256
 
-- Google Playに出すときはPlay App Signingを使い、この鍵はアップロード鍵として扱うのを推奨します。鍵はパスワード管理ツールにもバックアップしてください。
+- debug `ffa82b0db42169e4fc5875f94b01b46783dee0426adc94b5dd80d9cefbbf43e3`
+- release `f96b236a6083e73f3d9170bb249ef50cd91a017c034cc425fe7c0bce7a1e0caf`
+
+### 別の環境での復元
+
+1. 必要な用途の項目から添付ファイル `keystore` を表の場所に復元します。既存の鍵は上書きしないでください。
+2. 鍵と同じディレクトリに `signing.properties` を作ります。`keyAlias` は同名のフィールド、`storePassword` と `keyPassword` は同じ項目の `credential` を使います。鍵と設定は本人だけが読み書きできるようにし、ログやGitに残さないでください。
+3. `./build.sh :app:assembleDebug :app:assembleRelease` でビルドします。鍵と設定の片方だけがある場合や、証明書の指紋が異なる場合はビルドが停止します。生成したAPKの指紋は `apksigner verify --print-certs` で確認できます。
+
+各用途の鍵と設定が両方ともない場合、debug は Android SDK の標準開発鍵を使い、release は未署名になります。旧版や別の鍵で署名したAPKに上書き更新はできません。学習履歴を残す場合は既存版をアンインストールしないでください。
