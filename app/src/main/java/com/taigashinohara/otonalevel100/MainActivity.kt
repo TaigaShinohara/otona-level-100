@@ -409,9 +409,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun setPage(page: HeroPage, hero: ArtStage) {
+    private fun setPage(page: HeroPage, hero: ArtStage, actions: View) {
         val changed = content.childCount > 0
-        setContent(ScrollView(this).apply { isFillViewport = true; addView(page) }) { hero.topInset = it }
+        val outer = column(side = 0)
+        outer.addView(ScrollView(this).apply { isFillViewport = true; addView(page) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        outer.addView(actions, matchWrap(8).apply {
+            leftMargin = dp(20); rightMargin = dp(20); bottomMargin = dp(12)
+        })
+        setContent(outer) { hero.topInset = it }
         if (changed) when (hero) {
             is TonicScene -> hero.greet()
             is BarkerScene -> hero.greet()
@@ -489,6 +495,7 @@ class MainActivity : ComponentActivity() {
         hero.contentDescription = levelDescription(level, approxQuestionsLeft(xp)) +
             "。フクロウ。現在の姿は${OwlGrowth.stageName(form.stage, form.path)}"
 
+        val actions = column(side = 0)
         val main = column(top = 14, bottom = 12)
         main.addView(heading(LevelSystem.titleForLevel(level)))
         main.addView(label(if (level >= LevelSystem.MAX_LEVEL) "オトナの達人に到達！"
@@ -509,15 +516,15 @@ class MainActivity : ComponentActivity() {
                 val step = saved.positionLabel()
                 main.addView(label("全${saved.items.size}問・${saved.index + 1}問目の$step", sizeSmall, look.sub))
             }
-            main.addView(primaryButton(resumeLabel(saved)) { resumeSavedSession() }, matchWrap(12))
-            main.addView(quietButton(if (largeText) "新しく5問を始める" else "今日の5問を新しくはじめる") { requestSession(0) }, matchWrap(6))
+            actions.addView(primaryButton(resumeLabel(saved)) { resumeSavedSession() }, matchWrap(6))
+            actions.addView(quietButton(if (largeText) "新しく5問を始める" else "今日の5問を新しくはじめる") { requestSession(0) }, 0, matchWrap())
         } else {
-            main.addView(primaryButton(if (doneToday) "おかわり5問" else "今日の5問をはじめる") { requestSession(0) }, matchWrap(12))
-            main.addView(quietButton(if (doneToday) "かるく おかわり3問" else "かるく3問で はじめる") {
+            actions.addView(primaryButton(if (doneToday) "おかわり5問" else "今日の5問をはじめる") { requestSession(0) }, matchWrap(6))
+            actions.addView(quietButton(if (doneToday) "かるく おかわり3問" else "かるく3問で はじめる") {
                 requestSession(0, size = 3)
             }.apply {
                 contentDescription = if (doneToday) "時間がなければ、3問だけおかわりする" else "時間がなければ、3問だけ始める"
-            }, matchWrap(6))
+            }, 0, matchWrap())
         }
 
         val rest = column(bottom = 20)
@@ -529,6 +536,7 @@ class MainActivity : ComponentActivity() {
             if (qs.isEmpty()) 0f else qs.count { q -> states[q.id]?.let(ReviewLogic::isGraduated) == true } / qs.size.toFloat()
         }
         rest.addView(BottleShelf(this, rates, type.words(World.TONIC), dark).apply {
+            maxHeight = dp((resources.configuration.screenHeightDp - 540).coerceIn(96, 212))
             isClickable = true
             isFocusable = true
             contentDescription = "ジャンルごとの進み具合。カテゴリで詳しく見る"
@@ -586,7 +594,7 @@ class MainActivity : ComponentActivity() {
         setPage(HeroPage(this, hero, main, rest).apply {
             minHero = 0.18f
             maxHero = if (largeText) 0.26f else 0.34f
-        }, hero)
+        }, hero, actions)
     }
 
     private fun evolutionOptions(form: OwlForm, onPicked: () -> Unit): View {
@@ -655,7 +663,7 @@ class MainActivity : ComponentActivity() {
         val tryBtn = secondaryButton("試しに一言出してみる") {}
         val retryBtn = secondaryButton("状態を再確認する") {}
         val actions = listOf(prepareBtn, retryBtn, tryBtn)
-        actions.forEach { col.addView(it, matchWrap(10)) }
+        listOf(retryBtn, tryBtn).forEach { col.addView(it, matchWrap(10)) }
         col.addView(secondaryButton("ホームに戻る") { showScreen(0) }, matchWrap(10))
 
         fun update(status: AiStatus?, result: String? = null) {
@@ -706,7 +714,7 @@ class MainActivity : ComponentActivity() {
         setPage(HeroPage(this, hero, col, View(this)).apply {
             minHero = 0.18f
             maxHero = if (largeText) 0.23f else 0.32f
-        }, hero)
+        }, hero, prepareBtn)
     }
 
     // ---------- Buttons ----------
@@ -997,19 +1005,23 @@ class MainActivity : ComponentActivity() {
         miniBar.describeLevel(levelNow, approxQuestionsLeft(xpNow))
         miniBar.set(LevelSystem.progressInLevel(xpNow, store.levelFloor))
         barRow.addView(miniBar.root, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
-        // Let large labels use the full width below the illustration.
-        val headerBelowArt = largeText || paper
+        // In a shallow window, scroll the header with the prompt to leave room for answers.
+        val shallow = resources.configuration.screenHeightDp < 480
+        val headerBelowArt = largeText || paper || shallow
         header.addView(barRow, LinearLayout.LayoutParams(
             if (paper) ViewGroup.LayoutParams.MATCH_PARENT else headWidth, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // Short prompts and their answers share the spare height. Long ones scroll from the top.
-        val scrollCol = column(side = 0, top = 4, bottom = 8).apply {
-            gravity = Gravity.CENTER_VERTICAL
+        // Keep the question at the same height when answers give way to the explanation.
+        val short = resources.configuration.screenHeightDp < 700
+        val quizInset = ((resources.configuration.screenHeightDp - 700) / 4).coerceIn(4, 64)
+        val scrollCol = column(side = 0, top = if (largeText || q.figure.isNotEmpty() || q.type == QType.CARD) 4 else quizInset, bottom = 4).apply {
+            if (q.type == QType.CARD) gravity = Gravity.CENTER_VERTICAL
         }
         if (q.type != QType.CARD) {
             if (q.figure.isNotEmpty()) {
                 // UX3-02: a card carries its own prompt and figure, so this is quiz-only.
-                scrollCol.addView(SignView(this, q.figure), LinearLayout.LayoutParams(dp(118), dp(118)).apply {
+                val side = dp(if (short) 76 else 104)
+                scrollCol.addView(SignView(this, q.figure), LinearLayout.LayoutParams(side, side).apply {
                     gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(6)
                 })
             }
@@ -1022,23 +1034,36 @@ class MainActivity : ComponentActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val nextBtn = quietButton(advanceLabel()) { goNext() }
-        if (q.type == QType.CARD) buildCard(item, scrollCol, feedback, nextBtn, miniBar)
-        else buildQuiz(item, scrollCol, feedback, nextBtn, miniBar)
+        val controls = if (q.type == QType.CARD) {
+            column(side = 0).also { buildCard(item, scrollCol, feedback, nextBtn, miniBar, it) }
+        } else {
+            buildQuiz(item, scrollCol, feedback, nextBtn, miniBar)
+            null
+        }
         scrollCol.addView(feedback)
 
-        val body = if (paper) column(side = if (largeText) 18 else 26, top = if (largeText) 6 else 18, bottom = 24)
-            else column(side = if (largeText) 14 else 20, top = 10, bottom = 10)
-        if (largeText && resources.configuration.screenHeightDp < 700) {
-            // Keep the prompt and both self-assessment buttons within reach on short phones.
+        val body = column(side = if (largeText) 14 else 20,
+            top = if (paper) 12 else if (short) 4 else 10, bottom = if (paper) 20 else 12)
+        // Measure all four options before restoring a saved answer so both states use
+        // the same space. Reserve the tabs, system insets, header and action row first.
+        val denseQuiz = if (controls == null) {
+            val width = resources.displayMetrics.widthPixels - body.paddingLeft - body.paddingRight
+            scrollCol.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), free)
+            val fixed = dp(if (headerBelowArt) 280 else 220)
+            scrollCol.measuredHeight + fixed + dp(132) > resources.displayMetrics.heightPixels
+        } else false
+        if (denseQuiz) scrollCol.setPadding(0, dp(4), 0, dp(4))
+        if (shallow || (largeText && short)) {
             scrollCol.addView(header, 0)
         } else if (headerBelowArt) body.addView(header)
         body.addView(ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = true
-            isScrollbarFadingEnabled = !largeText
+            isScrollbarFadingEnabled = false
             addView(scrollCol)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        body.addView(nextBtn, matchWrap(6))
+        body.addView(nextBtn, matchWrap(4))
+        if (controls != null) body.addView(controls, matchWrap())
 
         val strip = WatcherStrip(this, world, owlForm(levelNow), dark)
         val top = FrameLayout(this)
@@ -1046,12 +1071,13 @@ class MainActivity : ComponentActivity() {
         if (headerBelowArt) {
             // Leave the paper its room on small phones and with large type.
             strip.maxHeight = dp(when {
-                largeText -> 42
-                resources.configuration.screenHeightDp < 720 -> 96
+                shallow -> 16
+                largeText || denseQuiz -> 42
+                resources.configuration.screenHeightDp < 720 -> 80
                 else -> 132
             })
         } else {
-            if (resources.configuration.screenHeightDp < 700) strip.maxHeight = dp(84)
+            if (short || denseQuiz) strip.maxHeight = dp(84)
             top.addView(header, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -1067,7 +1093,7 @@ class MainActivity : ComponentActivity() {
         setContent(page, ground = Look.of(world, dark).bg) {
             strip.topInset = it
             if (!headerBelowArt) {
-                val compact = resources.configuration.screenHeightDp < 700
+                val compact = short || denseQuiz
                 header.setPadding(dp(20), dp(if (compact) 4 else 14) + it, 0, dp(if (compact) 8 else 20))
             }
         }
@@ -1082,12 +1108,12 @@ class MainActivity : ComponentActivity() {
             val b = choiceButton(choice) { onQuizAnswered(item, i, buttons, feedback, nextBtn, miniBar) }
             b.gravity = Gravity.CENTER_VERTICAL
             buttons += b
-            col.addView(b, matchWrap(10))
+            col.addView(b, matchWrap(8))
         }
         col.tag = buttons
     }
 
-    private fun buildCard(item: SItem, col: LinearLayout, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
+    private fun buildCard(item: SItem, col: LinearLayout, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar, controls: LinearLayout) {
         val q = item.q
         val hint = label("答えを思い浮かべてから、めくってください", sizeSmall, look.sub).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -1118,7 +1144,7 @@ class MainActivity : ComponentActivity() {
         cardBox.addView(frontText); cardBox.addView(backText)
         col.addView(cardBox, matchWrap(12))
 
-        val stacked = largeText || resources.configuration.screenWidthDp < 350
+        val stacked = resources.configuration.screenWidthDp < if (largeText) 540 else 350
         val judgeRow = LinearLayout(this).apply {
             isBaselineAligned = false
             orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -1126,8 +1152,6 @@ class MainActivity : ComponentActivity() {
         }
         val notYet = secondaryButton("まだだった") { }
         val remembered = secondaryButton("思い出せた") { }
-        notYet.setOnClickListener { onCardJudged(item, false, listOf(notYet, remembered), feedback, nextBtn, miniBar) }
-        remembered.setOnClickListener { onCardJudged(item, true, listOf(notYet, remembered), feedback, nextBtn, miniBar) }
         listOf(notYet, remembered).forEachIndexed { i, button ->
             val gap = if (i == 0) 0 else if (stacked) 6 else 12
             judgeRow.addView(button, if (stacked) matchWrap(gap) else
@@ -1138,7 +1162,15 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
         }
         col.addView(judgePrompt, matchWrap(12))
-        col.addView(judgeRow, matchWrap(6))
+        controls.addView(judgeRow, matchWrap(6))
+
+        fun judge(remembered: Boolean) {
+            judgePrompt.visibility = View.GONE
+            controls.visibility = View.GONE
+            onCardJudged(item, remembered, feedback, nextBtn, miniBar)
+        }
+        notYet.setOnClickListener { judge(false) }
+        remembered.setOnClickListener { judge(true) }
 
         lateinit var flip: Button
         val showBack = {
@@ -1151,12 +1183,6 @@ class MainActivity : ComponentActivity() {
             mark?.visibility = View.GONE
             backText.visibility = View.VISIBLE
             judgeRow.visibility = View.VISIBLE
-            if (!sAnswered && largeText) {
-                judgeRow.post {
-                    val scroll = col.parent as? ScrollView ?: return@post
-                    scroll.scrollTo(0, minOf(hint.top, (judgeRow.bottom - scroll.height).coerceAtLeast(0)))
-                }
-            }
         }
         flip = primaryButton("カードをめくる") {
             sCardRevealed = true
@@ -1177,23 +1203,13 @@ class MainActivity : ComponentActivity() {
                     }.start()
             }
         }
-        col.addView(flip, matchWrap(16))
+        controls.addView(flip, matchWrap(6))
         if (sAnswered || sCardRevealed) showBack()
-        if (sAnswered) settleJudgement(listOf(notYet, remembered), sChosen == 1)
-    }
-
-    /** After judging a card, only the button that was pressed stays lit. */
-    private fun settleJudgement(judgeButtons: List<Button>, remembered: Boolean) =
-        judgeButtons.forEachIndexed { i, b ->
-            b.isEnabled = false
-            if ((i == 1) == remembered) {
-                b.isSelected = true
-                b.text = "✓ ${b.text}"
-            }
-            val paint = if ((i == 1) == remembered) { if (remembered) look.right else look.option } else look.dim
-            b.setTextColor(paint.second)
-            b.background = choiceFace(paint)
+        if (sAnswered) {
+            judgePrompt.visibility = View.GONE
+            controls.visibility = View.GONE
         }
+    }
 
     private fun onQuizAnswered(item: SItem, chosen: Int, buttons: List<Button>, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
         if (sAnswered) return
@@ -1206,7 +1222,7 @@ class MainActivity : ComponentActivity() {
         renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, buttons = buttons, miniBar = miniBar)
     }
 
-    private fun onCardJudged(item: SItem, remembered: Boolean, judgeButtons: List<Button>, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
+    private fun onCardJudged(item: SItem, remembered: Boolean, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
         if (sAnswered) return
         sAnswered = true
         sCardRevealed = false
@@ -1215,8 +1231,7 @@ class MainActivity : ComponentActivity() {
         val levelBefore = currentLevel(xpBefore)
         applyAnswer(item.q, remembered)
         persistSession()
-        settleJudgement(judgeButtons, remembered)
-        renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, buttons = judgeButtons, miniBar = miniBar)
+        renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, miniBar = miniBar)
     }
 
     private fun renderAnswered(
@@ -1235,7 +1250,7 @@ class MainActivity : ComponentActivity() {
         // winning button, a haptic tick and a chime; a level-up earns
         // the fanfare. Wrong answers get none of it (never a punishment).
         if (correct && animateBar) {
-            val target = if (q.type == QType.CARD) buttons?.getOrNull(1) else buttons?.getOrNull(item.answerIndex)
+            val target = if (q.type == QType.CARD) feedback else buttons?.getOrNull(item.answerIndex)
             if (target != null) bounce(target)
             Sfx.forAnswer(true, levelNow > levelBefore, store.xp > xpBefore, sStreak, sCorrect)?.let {
                 content.pulse(it.answerCue())
@@ -1247,11 +1262,13 @@ class MainActivity : ComponentActivity() {
             val btns = buttons ?: (scrollCol?.tag as? List<*>)?.filterIsInstance<Button>() ?: emptyList()
             btns.forEachIndexed { i, b ->
                 b.isEnabled = false
-                val paint = when {
-                    i == item.answerIndex -> { b.text = "○ ${item.choices[i]}"; look.right }
-                    !correct && i == sChosen -> { b.text = "× ${item.choices[i]}"; look.miss }
-                    else -> look.dim
+                if (i != sChosen) {
+                    b.visibility = View.GONE
+                    return@forEachIndexed
                 }
+                val paint = if (correct) look.right else look.miss
+                b.text = (if (correct) "○ " else "× ") + item.choices[i]
+                b.contentDescription = "あなたの回答：${item.choices[i]}"
                 b.setTextColor(paint.second)
                 b.background = choiceFace(paint)
             }
@@ -1263,36 +1280,10 @@ class MainActivity : ComponentActivity() {
                 miniBar.describeLevel(levelNow, approxQuestionsLeft(store.xp))
             }
         }
-        val content = feedback.parent as LinearLayout
-        val scroll = content.parent as ScrollView
-        // Keep the space above the question when the explanation joins the column.
-        // Otherwise changing gravity moves the selected row before its mark can be read.
-        scroll.isScrollbarFadingEnabled = false
-        val anchor = content.getChildAt(0).top
-        if (animateBar && anchor > content.paddingTop) content.setPadding(0, anchor, 0, content.paddingBottom)
-        content.gravity = Gravity.TOP
-        val explanation = showFeedback(item, correct, feedback, nextBtn, store.xp - xpBefore,
+        showFeedback(item, correct, feedback, store.xp - xpBefore,
             levelNow.takeIf { it > levelBefore }, animateBar)
         nextBtn.text = advanceLabel()
         asPrimary(nextBtn)
-
-        // Reveal only the verdict and first lines. The source remains available by scrolling.
-        feedback.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (top == oldTop && bottom == oldBottom) return@addOnLayoutChangeListener
-            scroll.post {
-                val introduction = minOf(explanation.height, explanation.lineHeight * 2)
-                val needed = feedback.top + explanation.top + introduction + dp(6)
-                val first = if (q.type == QType.CARD && !correct) {
-                    // Keep the single answer on screen even with a very large font.
-                    content.findViewWithTag<View>("card-answer").top
-                } else feedback.top
-                val target = (needed - scroll.height).coerceIn(0, first)
-                if (target > scroll.scrollY || scroll.scrollY > first) {
-                    if (!animateBar || reduceMotion()) scroll.scrollTo(0, target)
-                    else scroll.smoothScrollTo(0, target)
-                }
-            }
-        }
     }
 
     /** Small celebratory bounce (v0.13.0); skipped when motion is reduced. */
@@ -1353,13 +1344,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showFeedback(
-        item: SItem, correct: Boolean, feedback: LinearLayout, nextBtn: Button, xpGain: Int,
+        item: SItem, correct: Boolean, feedback: LinearLayout, xpGain: Int,
         newLevel: Int?, animate: Boolean,
-    ): TextView {
+    ) {
         val q = item.q
         feedback.removeAllViews()
         feedback.visibility = View.VISIBLE
-        feedback.setPadding(dp(4), dp(14), dp(4), dp(8))
+        feedback.setPadding(0, dp(8), 0, 0)
         val headline = when {
             newLevel != null -> if (q.type == QType.CARD) "思い出せた！ Lv. $newLevel にアップ！"
                 else "正解！ Lv. $newLevel にアップ！"
@@ -1373,31 +1364,28 @@ class MainActivity : ComponentActivity() {
             feedback.addView(xpLabel, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val explanation = label(q.explanation, sizeBody, look.text, bodyLeading = true)
+        val explanation = label(q.explanation, sizeBody, look.text, bodyLeading = true).apply {
+            maxLines = if (largeText || look.world == World.FORTUNE || resources.configuration.screenHeightDp < 700) 3 else 5
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
         feedback.addView(explanation)
         if (animate && !reduceMotion()) explanation.arrive(4f)
-        feedback.addView(label("場面：${q.scene}", sizeSmall, look.sub))
-        val reference = QuestionSources.referenceFor(q)
-        if (!reference.isSource) feedback.addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
-        val prefix = if (reference.isSource) "出典" else "関連資料"
-        val pinLink = largeText && resources.configuration.screenHeightDp >= 700
-        val caption = "${prefix}を開く　${reference.title}"
-        val link = secondaryButton(if (pinLink) "${prefix}を開く" else caption) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(reference.url)))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, "ブラウザが見つかりません", Toast.LENGTH_SHORT).show()
+        feedback.addView(secondaryButton("詳しく見る") {
+            val reference = QuestionSources.referenceFor(q)
+            val prefix = if (reference.isSource) "出典" else "関連資料"
+            notice("解説", q.explanation) { close ->
+                addView(label("場面：${q.scene}", sizeBody, look.text), matchWrap(12))
+                if (!reference.isSource) addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
+                addView(secondaryButton("${prefix}を開く　${reference.title}") {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(reference.url)))
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(this@MainActivity, "ブラウザが見つかりません", Toast.LENGTH_SHORT).show()
+                    }
+                }, matchWrap(12))
+                addView(quietButton("閉じる") { close() }, matchWrap(6))
             }
-        }.apply { textSize = sizeSmall; contentDescription = caption }
-        if (pinLink) {
-            // A large title can wrap, but the action stays visible alongside Next.
-            feedback.addView(label("${prefix}：${reference.title}", sizeSmall, look.sub))
-            val actions = nextBtn.parent as LinearLayout
-            actions.addView(link, actions.indexOfChild(nextBtn), matchWrap(4))
-        } else {
-            feedback.addView(link, matchWrap(10))
-        }
-        return explanation
+        }, matchWrap(8))
     }
 
     private fun goNext() {
@@ -1565,9 +1553,6 @@ class MainActivity : ComponentActivity() {
             minHero = 0.18f
             maxHero = if (branchReady || largeText) 0.23f else 0.34f
         }
-        val outer = column(side = 0)
-        outer.addView(ScrollView(this).apply { isFillViewport = true; addView(page) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val finish = when {
             branchReady && attempted > 0 -> secondaryButton("あとで選ぶ") { showScreen(0) }
             attempted == 0 -> primaryButton("もう一度挑戦する") {
@@ -1575,10 +1560,7 @@ class MainActivity : ComponentActivity() {
             }
             else -> primaryButton("学習を終える") { showScreen(0) }
         }
-        outer.addView(finish, matchWrap(8).apply {
-            leftMargin = dp(20); rightMargin = dp(20); bottomMargin = dp(12)
-        })
-        setContent(outer) { hero.topInset = it }
+        setPage(page, hero, finish)
 
         val endProgress = LevelSystem.progressInLevel(store.xp, newLevel)
         if (!justFinished) {
@@ -1669,6 +1651,7 @@ class MainActivity : ComponentActivity() {
             hero.lettering(n, 115f, 308f, 160f, 64f, 21f, type.words(World.FORTUNE), glass)
         }
 
+        val actions = column(side = 0)
         val main = column(top = 14, bottom = 8)
         val saved = store.loadSession()?.takeIf { !it.counted && it.index < it.items.size }
         if (due.isEmpty()) {
@@ -1684,24 +1667,24 @@ class MainActivity : ComponentActivity() {
         }
         if (due.isNotEmpty()) {
             val count = minOf(due.size, 5)
-            main.addView(primaryButton(if (due.size > count) "まず${count}問を復習する" else "${count}問を復習する") { requestSession(2) })
+            actions.addView(primaryButton(if (due.size > count) "まず${count}問を復習する" else "${count}問を復習する") { requestSession(2) })
         } else if (weak.isEmpty()) {
             if (saved != null) {
-                main.addView(primaryButton(resumeLabel(saved)) { resumeSavedSession() }, matchWrap(12))
+                actions.addView(primaryButton(resumeLabel(saved)) { resumeSavedSession() })
             } else {
-                main.addView(primaryButton(if (store.lastDailyDay == today) "おかわり5問" else "今日の5問をはじめる") {
+                actions.addView(primaryButton(if (store.lastDailyDay == today) "おかわり5問" else "今日の5問をはじめる") {
                     requestSession(0)
-                }, matchWrap(12))
+                })
             }
         } else {
-            main.addView(primaryButton("苦手を集中練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, matchWrap(12))
+            actions.addView(primaryButton("苦手を集中練習（${minOf(weak.size, 5)}問）") { requestSession(1) })
         }
         if (reviews.spotCheck != null) main.addView(label("覚えた問題が、今日は1問だけ戻っています", sizeSmall, look.sub), matchWrap(6))
         val rest = column(top = 4, bottom = 20)
         val help = "間違えた問題は翌日以降に出ます。3回続けて正解すると卒業です。"
         if (weak.isNotEmpty()) {
             if (due.isNotEmpty()) {
-                rest.addView(secondaryButton("苦手を集中練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, matchWrap(8))
+                actions.addView(secondaryButton("苦手を集中練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, 0, matchWrap().apply { bottomMargin = dp(6) })
             }
             rest.addView(label(if (largeText) "苦手な問題の例" else "苦手な問題の例（全${weak.size}問から）", sizeBody, look.text), matchWrap(14))
             weak.take(3).forEach { q ->
@@ -1717,7 +1700,7 @@ class MainActivity : ComponentActivity() {
                 due.isEmpty() -> 0.34f
                 else -> 0.4f
             }
-        }, hero)
+        }, hero, actions)
     }
 
     // ---------- Categories (H): one gondola per genre ----------
@@ -1744,7 +1727,6 @@ class MainActivity : ComponentActivity() {
         hero.lettering("カテゴリ", 20f, 16f, 110f, 34f, 24f, type.words(World.WHEEL), look.text)
         val main = column(top = 12, bottom = 8)
         main.addView(label("ゴンドラをタップしてジャンルを選ぶ", sizeSmall, look.text).apply { gravity = Gravity.CENTER })
-        main.addView(start, matchWrap(8))
         main.addView(secondaryButton("一覧から選ぶ") {
             notice("ジャンルを選ぶ", "覚えた問題数と全問題数を表示しています。") { close ->
                 Questions.categories.forEachIndexed { i, genre ->
@@ -1758,7 +1740,7 @@ class MainActivity : ComponentActivity() {
                 addView(quietButton("キャンセル") { close() }, matchWrap(4))
             }
         }, matchWrap(4))
-        setPage(HeroPage(this, hero, main, null).apply { minHero = 0.6f }, hero)
+        setPage(HeroPage(this, hero, main, null).apply { minHero = 0.6f }, hero, start)
     }
 
     private fun heading(text: String, color: Int = look.text) = label(text, sizeHead, color).apply {
