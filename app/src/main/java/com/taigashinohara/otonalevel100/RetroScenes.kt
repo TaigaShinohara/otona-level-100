@@ -8,6 +8,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Paint
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
@@ -216,6 +217,32 @@ internal class WheelScene(
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         arrange()
+    }
+
+    // A direct hit belongs to the child. In the gaps, give the nearest gondola
+    // up to 24dp on either side, even when the artwork has scaled down.
+    private var nearTap: View? = null
+
+    override fun performClick(): Boolean = nearTap?.performClick() ?: super.performClick()
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        fun nearest(): View? {
+            val reach = 24f * resources.displayMetrics.density
+            fun distance(v: View) = kotlin.math.hypot(
+                event.x - v.x - v.width / 2f, event.y - v.y - v.height / 2f)
+            return gondolas.minByOrNull(::distance)?.takeIf { distance(it) <= reach }
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> nearTap = nearest()
+            MotionEvent.ACTION_UP -> {
+                val target = nearTap ?: return false
+                if (target === nearest()) performClick()
+                nearTap = null
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> nearTap = null
+        }
+        return nearTap != null
     }
 
     fun pick(i: Int) {

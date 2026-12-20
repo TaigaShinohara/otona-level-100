@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -169,17 +170,20 @@ class UiVerificationTest {
 
     @Test
     @Config(qualifiers = "w411dp-h914dp-xxhdpi")
-    fun tallScreenKeepsActionsCloseToTheArtwork() {
+    fun tallScreenPinsStartAboveTabs() {
         val a = launch()
         val root = a.window.decorView
         val action = requireNotNull(findButton(a, "今日の5問をはじめる"))
         val bounds = Rect()
         assertTrue(action.getGlobalVisibleRect(bounds))
-        assertTrue("start too low", bounds.centerY() < root.height * 0.57f)
+        assertTrue("start too high", bounds.centerY() > root.height * 0.75f)
+        val startBottom = bounds.bottom
         click(a, "復習")
         assertTrue(texts(a).contains("なし"))
         assertFalse(texts(a).contains("0問"))
         assertButtonFullyVisible(a, "今日の5問をはじめる")
+        assertTrue(requireNotNull(findButton(a, "今日の5問をはじめる")).getGlobalVisibleRect(bounds))
+        assertEquals(startBottom, bounds.bottom)
         click(a, "今日の5問をはじめる")
         repeat(5) { click(a, "とばす\n間違えたことにはなりません") }
         val gate = allViews(root).filterIsInstance<GateScene>().single()
@@ -191,15 +195,29 @@ class UiVerificationTest {
 
     @Test
     @Config(qualifiers = "w411dp-h914dp-xxhdpi")
-    fun shortQuestionUsesFreeSpaceAboveAndBelowChoices() {
+    fun shortQuestionKeepsAllChoicesInView() {
         val a = launchWithQuestion("keigo1")
         val q = requireNotNull(Questions.byId("keigo1"))
         val prompt = allViews(a.window.decorView).filterIsInstance<TextView>().first { it.text == q.prompt }
         val col = prompt.parent as ViewGroup
         val last = requireNotNull(findButton(a, q.choices.last()))
-        assertTrue(prompt.top > col.paddingTop)
-        assertTrue(kotlin.math.abs(prompt.top - (col.height - last.bottom)) < 12 * a.resources.displayMetrics.density)
+        assertEquals(col.paddingTop, prompt.top)
+        assertTrue(last.bottom <= col.height)
         q.choices.forEach { assertButtonFullyVisible(a, it) }
+    }
+
+    @Test
+    fun shortQuizAtStandardSizeNeedsNoScrollBeforeOrAfterAnswer() {
+        val a = launchWithQuestion("keigo1")
+        val q = requireNotNull(Questions.byId("keigo1"))
+        val body = allViews(a.window.decorView).filterIsInstance<ScrollView>().single()
+        assertFalse(body.canScrollVertically(1))
+        q.choices.forEach { assertButtonFullyVisible(a, it) }
+        click(a, q.choices[q.answerIndex])
+        assertEquals(0, body.scrollY)
+        assertFalse(body.canScrollVertically(1))
+        assertButtonFullyVisible(a, "結果を見る")
+        assertButtonFullyVisible(a, "詳しく見る")
     }
 
     @Test
@@ -399,7 +417,8 @@ class UiVerificationTest {
         val correct = requireNotNull(findButton(speed, "○ 30km/h"))
         val correctColor = requireNotNull((correct.background as android.graphics.drawable.GradientDrawable).color)
         assertTrue(contrastBetween(correct.currentTextColor, correctColor.defaultColor) >= 4.5)
-        val source = allViews(speed.window.decorView).filterIsInstance<Button>().first {
+        click(speed, "詳しく見る")
+        val source = allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView).filterIsInstance<Button>().first {
             it.text.toString().startsWith("出典を開く")
         }
         source.performClick()
@@ -496,6 +515,47 @@ class UiVerificationTest {
         click(a, "今日の5問のつづき（1/5・問題）")
         assertEquals(saved, ProgressStore(a).loadSession())
         assertNotNull(findButton(a, "とばす\n間違えたことにはなりません"))
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-xxhdpi")
+    fun wheelAcceptsNearTapOutsideSmallGondola() {
+        val a = launch()
+        click(a, "カテゴリ")
+        val wheel = allViews(a.window.decorView).filterIsInstance<WheelScene>().single()
+        val target = allViews(wheel).single { it.contentDescription?.startsWith("マナー。") == true }
+        val reach = 23 * a.resources.displayMetrics.density
+        assertTrue(reach > target.height / 2f)
+        val x = target.x + target.width / 2f
+        val y = target.y + target.height / 2f + reach
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(0, 0, action, x, y, 0)
+            try { wheel.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        settle(a)
+        assertButtonFullyVisible(a, "マナーに挑戦")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-xxhdpi")
+    fun longQuestionScrollsInsideFixedActions() {
+        val a = launchWithQuestion("law9")
+        val q = requireNotNull(Questions.byId("law9"))
+        val scroll = allViews(a.window.decorView).filterIsInstance<ScrollView>().single()
+        val skip = "とばす\n間違えたことにはなりません"
+        val bounds = Rect()
+        assertTrue(requireNotNull(findButton(a, skip)).getGlobalVisibleRect(bounds))
+        val bottom = bounds.bottom
+        assertTrue(scroll.canScrollVertically(1))
+        scroll.scrollTo(0, scroll.getChildAt(0).height)
+        settle(a)
+        assertButtonFullyVisible(a, q.choices.last())
+        assertTrue(requireNotNull(findButton(a, skip)).getGlobalVisibleRect(bounds))
+        assertEquals(bottom, bounds.bottom)
+        click(a, q.choices.last())
+        assertButtonFullyVisible(a, "結果を見る")
+        scroll.scrollTo(0, scroll.getChildAt(0).height)
+        assertButtonFullyVisible(a, "詳しく見る")
     }
 
     @Test
@@ -677,8 +737,25 @@ class UiVerificationTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    fun reviewCompressesArtworkForLongQuestions() {
+        val first = launchWithQuestion("law5")
+        val store = ProgressStore(first)
+        store.saveSession(requireNotNull(store.loadSession()).copy(mode = 1))
+        first.finish()
+        val review = launch()
+        val q = requireNotNull(Questions.byId("law5"))
+        q.choices.forEach { assertButtonFullyVisible(review, it) }
+        capture(review, "long-review")
+        click(review, q.choices.last())
+        assertButtonFullyVisible(review, "詳しく見る")
+        assertButtonFullyVisible(review, "結果を見る")
+        capture(review, "long-review-answered")
+    }
+
+    @Test
     @Config(qualifiers = "w411dp-h891dp-xxhdpi")
-    fun maximumFontReviewShowsLastChoiceAndSource() {
+    fun maximumFontReviewKeepsNextVisibleAndDetailsReachable() {
         val previous = RuntimeEnvironment.getFontScale()
         try {
             RuntimeEnvironment.setFontScale(2f)
@@ -690,12 +767,12 @@ class UiVerificationTest {
             val q = requireNotNull(Questions.byId("sign32"))
             q.choices.forEach { assertButtonFullyVisible(review, it) }
             click(review, q.choices.first())
-            assertButtonFullyVisible(review, "出典を開く")
+            assertNotNull(findButton(review, "詳しく見る"))
             assertButtonFullyVisible(review, "結果を見る")
             click(review, "ホーム")
             assertButtonFullyVisible(review, "復習のつづき")
             click(review, "復習のつづき")
-            assertButtonFullyVisible(review, "出典を開く")
+            assertNotNull(findButton(review, "詳しく見る"))
         } finally {
             RuntimeEnvironment.setFontScale(previous)
         }
@@ -742,17 +819,21 @@ class UiVerificationTest {
 
     @Test
     @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
-    fun answerKeepsTheSelectedRowWhenTheExplanationFits() {
+    fun answerKeepsPromptAndReplacesChoicesWithoutScrolling() {
         val a = launchWithQuestion("kanji52")
         val q = requireNotNull(Questions.byId("kanji52"))
         val choice = q.choices[q.answerIndex]
-        val row = requireNotNull(findButton(a, choice))
+        val row = allViews(a.window.decorView).filterIsInstance<TextView>().single { it.text == q.prompt }
         val before = Rect()
         assertTrue(row.getGlobalVisibleRect(before))
         click(a, choice)
         val after = Rect()
         assertTrue(row.getGlobalVisibleRect(after))
         assertEquals(before.top, after.top)
+        assertTrue(q.choices.none { findButton(a, it) != null })
+        assertButtonFullyVisible(a, "○ $choice")
+        assertButtonFullyVisible(a, "詳しく見る")
+        assertEquals(0, allViews(a.window.decorView).filterIsInstance<ScrollView>().single().scrollY)
         assertButtonFullyVisible(a, "結果を見る")
     }
 
@@ -768,7 +849,7 @@ class UiVerificationTest {
         val question = requireNotNull(Questions.byId("keigo1"))
         val wrong = question.choices.first { it != question.choices[question.answerIndex] }
         click(quiz, wrong)
-        val source = texts(quiz).first { it.startsWith("出典を開く") || it.startsWith("関連資料を開く") }
+        assertButtonFullyVisible(quiz, "× $wrong")
         val verdict = allViews(quiz.window.decorView).filterIsInstance<TextView>()
             .single { it.text.startsWith("正解は「") }
         val bounds = Rect()
@@ -779,11 +860,17 @@ class UiVerificationTest {
         assertTrue(reason.getGlobalVisibleRect(bounds))
         assertTrue(bounds.height() >= reason.lineHeight)
         capture(quiz, "beginner-wrong")
-        val scroll = allViews(quiz.window.decorView).filterIsInstance<ScrollView>().single()
-        scroll.scrollTo(0, scroll.getChildAt(0).height)
-        settle(quiz)
-        assertButtonFullyVisible(quiz, source)
-        click(quiz, source)
+        assertEquals(0, allViews(quiz.window.decorView).filterIsInstance<ScrollView>().single().scrollY)
+        assertButtonFullyVisible(quiz, "詳しく見る")
+        val saved = ProgressStore(quiz).loadSession()
+        click(quiz, "詳しく見る")
+        val details = allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+        assertTrue(details.filterIsInstance<TextView>().any { it.text == question.explanation })
+        details.filterIsInstance<Button>().single {
+            it.text.startsWith("出典を開く") || it.text.startsWith("関連資料を開く")
+        }.performClick()
+        pressInNotice("閉じる")
+        assertEquals(saved, ProgressStore(quiz).loadSession())
         assertEquals(QuestionSources.referenceFor(question).url, shadowOf(quiz).nextStartedActivity.dataString)
     }
 
