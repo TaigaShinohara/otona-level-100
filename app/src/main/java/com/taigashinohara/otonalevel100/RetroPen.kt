@@ -1,5 +1,6 @@
 package com.taigashinohara.otonalevel100
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -230,6 +231,23 @@ internal open class ArtStage(
         clipChildren = true
         // Rasterise once; only redrawn when something in the scene moves.
         setLayerType(LAYER_TYPE_HARDWARE, null)
+    }
+
+    private var accentAnimation: ValueAnimator? = null
+
+    protected fun accent(update: (Float) -> Unit) {
+        if (context.motionOff()) return
+        accentAnimation?.cancel()
+        accentAnimation = ValueAnimator.ofFloat(0f, 1f, 0f).apply {
+            duration = 340
+            addUpdateListener { update(it.animatedValue as Float); invalidate() }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        accentAnimation?.cancel()
+        super.onDetachedFromWindow()
     }
 
     fun place(v: View, x: Float, y: Float, w: Float, h: Float) = addView(v, Spot(x, y, w, h, 0f))

@@ -2,6 +2,7 @@ package com.taigashinohara.otonalevel100
 
 import android.media.AudioManager
 import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -56,13 +57,64 @@ class SfxTest {
     }
 
     @Test
+    fun eachGoldToothSoundsOnceBeforeTheCelebration() {
+        val heard = playSet(AudioManager.RINGER_MODE_NORMAL, allRight = true)
+        assertEquals(2, heard(Sfx.STAR))
+        assertEquals(1, heard(Sfx.SET_DONE))
+    }
+
+    @Test
     fun mannerModeKeepsTheWholeSetQuiet() {
         val heard = playSet(AudioManager.RINGER_MODE_VIBRATE)
         assertEquals(0, Sfx.entries.sumOf { heard(it) })
     }
 
-    /** Two questions: the first right, the second wrong. Nothing may sound between the wrong answer and the result. */
-    private fun playSet(ringer: Int): (Sfx) -> Int {
+    @Test
+    fun wheelSoundsOnlyForNewPicksAndLimitsRapidTaps() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.getSystemService(AudioManager::class.java).ringerMode = AudioManager.RINGER_MODE_NORMAL
+        tap(a) { it == "カテゴリ" }
+        val pool = shadowOf(requireNotNull(Sounds.pool)) as ShadowSoundPool
+        pool.clearPlayed()
+        val wheel = walk(a.window.decorView).filterIsInstance<WheelScene>().single()
+        wheel.pick(1)
+        wheel.pick(3)
+        settle()
+        wheel.pick(3)
+        assertEquals(3, wheel.selected)
+        assertEquals(1, pool.getResourcePlaybacks(Sfx.CARD_FLIP.res).size)
+        wheel.pick(2)
+        assertEquals(2, pool.getResourcePlaybacks(Sfx.CARD_FLIP.res).size)
+    }
+
+    @Test
+    fun touchRespectsSilentModeAndViewOptOut() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val view = a.window.decorView
+        val audio = a.getSystemService(AudioManager::class.java)
+        audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+        view.pulse()
+        assertEquals(HapticFeedbackConstants.CLOCK_TICK, shadowOf(view).lastHapticFeedbackPerformed())
+        audio.ringerMode = AudioManager.RINGER_MODE_SILENT
+        view.pulse(TouchCue.REWARD)
+        assertEquals(HapticFeedbackConstants.CLOCK_TICK, shadowOf(view).lastHapticFeedbackPerformed())
+        audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
+        view.isHapticFeedbackEnabled = false
+        view.pulse(TouchCue.PRESS)
+        assertEquals(HapticFeedbackConstants.CLOCK_TICK, shadowOf(view).lastHapticFeedbackPerformed())
+        view.isHapticFeedbackEnabled = true
+        view.pulse(TouchCue.REWARD)
+        assertEquals(HapticFeedbackConstants.CONFIRM, shadowOf(view).lastHapticFeedbackPerformed())
+    }
+
+    @Test
+    fun quickReturnDoesNotReplayTheResult() {
+        val heard = playSet(AudioManager.RINGER_MODE_NORMAL, pauseAtResult = true)
+        assertEquals(0, heard(Sfx.SET_DONE))
+    }
+
+    /** Two questions, with an optional miss on the second. Nothing may sound between the wrong answer and the result. */
+    private fun playSet(ringer: Int, pauseAtResult: Boolean = false, allRight: Boolean = false): (Sfx) -> Int {
         val app = RuntimeEnvironment.getApplication()
         app.getSystemService(AudioManager::class.java).ringerMode = ringer
         val qs = Questions.all.filter { it.type != QType.CARD && it.figure.isEmpty() }.take(2)
@@ -70,7 +122,8 @@ class SfxTest {
             qs.map { ProgressStore.SavedItem(it.id, it.choices.indices.toList()) },
             index = 0, correct = 0, xp = 0, streak = 0, startXp = 0, mode = 0,
             answered = false, chosen = -1, counted = false, results = "..", startLevel = 1))
-        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
         val pool = shadowOf(requireNotNull(Sounds.pool)) as ShadowSoundPool
         pool.clearPlayed()
         val heard = { s: Sfx -> pool.getResourcePlaybacks(s.res).size }
@@ -78,19 +131,24 @@ class SfxTest {
         tap(activity) { it == qs[0].choices[qs[0].answerIndex] }
         tap(activity) { it == "次へ" || it.startsWith("次の") }
         val before = Sfx.entries.sumOf { heard(it) }
-        tap(activity) { it == qs[1].choices[(qs[1].answerIndex + 1) % qs[1].choices.size] }
-        assertEquals("a wrong answer is silent", before, Sfx.entries.sumOf { heard(it) })
-        tap(activity) { it == "結果を見る" }
+        val second = qs[1]
+        val pick = if (allRight) second.answerIndex else (second.answerIndex + 1) % second.choices.size
+        tap(activity) { it == second.choices[pick] }
+        if (!allRight) assertEquals("a wrong answer is silent", before, Sfx.entries.sumOf { heard(it) })
+        tap(activity, wait = false) { it == "結果を見る" }
+        if (pauseAtResult) controller.pause().resume()
         repeat(80) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
         return heard
     }
 
     private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
 
-    private fun tap(a: MainActivity, match: (String) -> Boolean) {
-        fun walk(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { walk(v.getChildAt(it)) } else emptyList()
+    private fun walk(v: View): List<View> = listOf(v) +
+        if (v is ViewGroup) (0 until v.childCount).flatMap { walk(v.getChildAt(it)) } else emptyList()
+
+    private fun tap(a: MainActivity, wait: Boolean = true, match: (String) -> Boolean) {
         val buttons = walk(a.window.decorView).filterIsInstance<TextView>().filter { it.isShown && it.hasOnClickListeners() }
         requireNotNull(buttons.firstOrNull { match(it.text.toString()) }) { "押せるのは ${buttons.map { it.text }}" }.performClick()
-        settle()
+        if (wait) settle()
     }
 }

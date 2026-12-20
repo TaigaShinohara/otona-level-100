@@ -1,5 +1,7 @@
 package com.taigashinohara.otonalevel100
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
@@ -156,6 +158,18 @@ class MainActivity : ComponentActivity() {
     private var watcher: WatcherStrip? = null
     private var topInset = 0
     private var onTopInset: (Int) -> Unit = {}
+    private var feedbackEpoch = 0
+
+    private fun stopFeedback() {
+        feedbackEpoch++
+        Sounds.stop()
+    }
+
+    override fun onPause() {
+        stopFeedback()
+        super.onPause()
+    }
+
     private var pickedGenre = 0
 
     // Font tiers (UX IR-8): heading / body / small. Numerals belong to the artwork.
@@ -226,7 +240,7 @@ class MainActivity : ComponentActivity() {
                 maxLines = 1
                 gravity = Gravity.CENTER
                 background = null
-                stateListAnimator = null
+                parkPress()
                 // アイコンは文字の上。横に置くと、文字を大きくしたとき「カテゴリ」が途中で割れる。
                 setCompoundDrawables(null, tabIcon(i, Park.CREAM), null, null)
                 compoundDrawablePadding = dp(2)
@@ -314,7 +328,14 @@ class MainActivity : ComponentActivity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun reduceMotion(): Boolean = motionOff()
 
-    private fun onTabClicked(index: Int) = showScreen(index)
+    private fun onTabClicked(index: Int) {
+        val tab = tabButtons[index]
+        if (!tab.isSelected || showingResult || watcher != null) {
+            tab.pulse()
+            bounce(tab)
+        }
+        showScreen(index)
+    }
 
     /** 文字倍率を掛けたあとも、タブ1個の幅に4文字が1行で収まる大きさ。 */
     private fun tabTextSizeSp(): Float = when {
@@ -369,6 +390,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setContent(view: View, ground: Int = look.bg, inset: (Int) -> Unit) {
+        stopFeedback()
         content.removeAllViews()
         content.addView(view)
         root.setBackgroundColor(ground)
@@ -386,8 +408,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun setPage(page: HeroPage, hero: ArtStage) =
+    private fun setPage(page: HeroPage, hero: ArtStage) {
+        val changed = content.childCount > 0
         setContent(ScrollView(this).apply { isFillViewport = true; addView(page) }) { hero.topInset = it }
+        if (changed) when (hero) {
+            is TonicScene -> hero.greet()
+            is BarkerScene -> hero.greet()
+            is FortuneScene -> hero.lightBall()
+        }
+    }
 
     // ---------- Level meter: a bar, or a row of light bulbs at the gate ----------
     private inner class LevelBar(private val levelLabel: TextView? = null, bulbs: Boolean = false) {
@@ -397,11 +426,15 @@ class MainActivity : ComponentActivity() {
             root.contentDescription = levelDescription(level, questionsLeft)
         }
         fun set(progress: Int) { root.progress = progress / 100f }
-        fun animate(from: Int, to: Int) {
-            if (reduceMotion() || from == to) { set(to); return }
-            ValueAnimator.ofInt(from, to).apply {
-                duration = 450
+        fun animate(from: Int, to: Int, leveledUp: Boolean) {
+            if (reduceMotion() || (!leveledUp && from == to)) { set(to); return }
+            set(from)
+            ValueAnimator.ofInt(from, if (leveledUp) 100 else to).apply {
+                duration = 290
                 addUpdateListener { set(it.animatedValue as Int) }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) = set(to)
+                })
                 start()
             }
         }
@@ -481,7 +514,8 @@ class MainActivity : ComponentActivity() {
             isClickable = true
             isFocusable = true
             contentDescription = "ジャンルごとの進み具合。カテゴリで詳しく見る"
-            setOnClickListener { showScreen(2) }
+            parkPress()
+            setOnClickListener { pulse(); showScreen(2) }
         }, matchWrap(8))
         rest.addView(label(if (largeText) "瓶からジャンルを選ぶ" else "瓶をタップしてジャンルを選ぶ →", sizeSmall, look.sub), matchWrap(6))
 
@@ -513,7 +547,9 @@ class MainActivity : ComponentActivity() {
                 isClickable = true
                 isFocusable = true
                 contentDescription = "フクロウ。タップで進化の方向を選べます"
+                isSoundEffectsEnabled = false
                 setOnClickListener {
+                    pulse()
                     val open = chooser.visibility != View.VISIBLE
                     chooser.visibility = if (open) View.VISIBLE else View.GONE
                     if (open) chooser.post {
@@ -548,7 +584,14 @@ class MainActivity : ComponentActivity() {
                 isClickable = true
                 isFocusable = true
                 contentDescription = if (selected) "$name 進化（選択中）" else "$name 進化にする"
-                setOnClickListener { store.evolutionPath = path; Sounds.play(this@MainActivity, Sfx.PATH_CHOSEN); onPicked() }
+                parkPress()
+                setOnClickListener {
+                    if (selected) return@setOnClickListener
+                    pulse(TouchCue.REWARD)
+                    store.evolutionPath = path
+                    onPicked()
+                    Sounds.play(this@MainActivity, Sfx.PATH_CHOSEN)
+                }
             }
             opt.addView(OwlPortrait(this, OwlForm(maxOf(3, form.stage), path, form.level)),
                 LinearLayout.LayoutParams(dp(104), dp(104)))
@@ -668,7 +711,7 @@ class MainActivity : ComponentActivity() {
         textSize = sizeBody
         typeface = type.words(look.world)
         isAllCaps = false
-        stateListAnimator = null
+        parkPress()
         setPadding(dp(16), dp(8), dp(16), dp(8))
         setOnClickListener { onClick() }
     }
@@ -787,6 +830,7 @@ class MainActivity : ComponentActivity() {
 
     private fun resumeSavedSession() {
         val saved = store.loadSession() ?: return
+        content.pulse()
         restoreSession(saved)
         when {
             sItems.isEmpty() -> { store.clearSession(); showScreen(0) }
@@ -829,6 +873,7 @@ class MainActivity : ComponentActivity() {
         dialog.setView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(sheet) })
         dialog.window?.setTitle(title)
         dialog.show()
+        sheet.arrive()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(400)), ViewGroup.LayoutParams.WRAP_CONTENT)
     }
@@ -876,6 +921,8 @@ class MainActivity : ComponentActivity() {
         sResults = CharArray(sItems.size) { '.' }
         persistSession()
         showQuestion()
+        content.pulse(TouchCue.PRESS)
+        Sounds.play(this, Sfx.GRADUATE, volume = 0.4f, rate = 0.86f)
     }
 
     private fun showQuestion() {
@@ -999,6 +1046,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (sAnswered) renderAnswered(item, feedback, nextBtn, scrollCol, animateBar = false)
+        else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) scrollCol.arrive()
     }
 
     private fun buildQuiz(item: SItem, col: LinearLayout, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
@@ -1065,6 +1113,7 @@ class MainActivity : ComponentActivity() {
 
         lateinit var flip: Button
         val showBack = {
+            flip.visibility = View.GONE
             hint.text = "こたえ"
             judgePrompt.visibility = View.VISIBLE
             cardBox.background = solid(look.option.first, 2)
@@ -1081,17 +1130,21 @@ class MainActivity : ComponentActivity() {
             }
         }
         flip = primaryButton("カードをめくる") {
+            flip.visibility = View.INVISIBLE
+            cardBox.pulse()
             Sounds.play(this, Sfx.CARD_FLIP)
             if (reduceMotion()) {
                 showBack()
             } else {
-                cardBox.animate().rotationY(90f).setDuration(140).withEndAction {
-                    showBack()
-                    cardBox.rotationY = -90f
-                    cardBox.animate().rotationY(0f).setDuration(140).start()
-                }.start()
+                cardBox.cameraDistance = 8000f * resources.displayMetrics.density
+                cardBox.animate().rotationY(90f).setDuration(85)
+                    .setInterpolator(android.view.animation.AccelerateInterpolator()).withEndAction {
+                        showBack()
+                        cardBox.rotationY = -90f
+                        cardBox.animate().rotationY(0f).setDuration(105)
+                            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                    }.start()
             }
-            flip.visibility = View.GONE
         }
         col.addView(flip, matchWrap(16))
         if (sAnswered) {
@@ -1155,9 +1208,10 @@ class MainActivity : ComponentActivity() {
         if (correct && animateBar) {
             val target = if (q.type == QType.CARD) buttons?.getOrNull(1) else buttons?.getOrNull(item.answerIndex)
             if (target != null) bounce(target)
-            Haptics.tick(this)
-            if (levelNow > levelBefore) Haptics.fanfare(this)
-            Sfx.forAnswer(true, levelNow > levelBefore, store.xp > xpBefore, sStreak, sCorrect)?.let { Sounds.play(this, it) }
+            Sfx.forAnswer(true, levelNow > levelBefore, store.xp > xpBefore, sStreak, sCorrect)?.let {
+                content.pulse(if (it == Sfx.LEVEL_UP || it == Sfx.STREAK) TouchCue.REWARD else TouchCue.PRESS)
+                Sounds.play(this, it)
+            }
         }
         watcher?.react(correct, animateBar)
         if (q.type != QType.CARD) {
@@ -1177,12 +1231,7 @@ class MainActivity : ComponentActivity() {
             val endProgress = LevelSystem.progressInLevel(store.xp, levelNow)
             if (animateBar && correct) {
                 val startProgress = LevelSystem.progressInLevel(xpBefore, levelBefore)
-                if (levelNow > levelBefore && !reduceMotion()) {
-                    miniBar.animate(startProgress, 100)
-                    miniBar.root.postDelayed({ miniBar.set(endProgress) }, 480)
-                } else {
-                    miniBar.animate(startProgress, endProgress)
-                }
+                miniBar.animate(startProgress, endProgress, levelNow > levelBefore)
             } else {
                 miniBar.set(endProgress)
             }
@@ -1214,8 +1263,8 @@ class MainActivity : ComponentActivity() {
     /** Small celebratory bounce (v0.13.0); skipped when motion is reduced. */
     private fun bounce(view: View) {
         if (reduceMotion()) return
-        view.animate().scaleX(1.07f).scaleY(1.07f).setDuration(110)
-            .withEndAction { view.animate().scaleX(1f).scaleY(1f).setDuration(170).start() }
+        view.animate().scaleX(1.025f).scaleY(1.025f).setDuration(80)
+            .withEndAction { view.animate().scaleX(1f).scaleY(1f).setDuration(140).start() }
             .start()
     }
 
@@ -1321,6 +1370,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun goNext() {
+        content.pulse()
         if (!sAnswered) {
             sResults[sIndex] = '-'
             sStreak = 0
@@ -1333,14 +1383,6 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------- Result (E): one tooth per question ----------
-    /** Fade-and-rise reveal; instant when motion is reduced. */
-    private fun stageReveal(v: View, delayMs: Long) {
-        if (reduceMotion()) return
-        v.alpha = 0f
-        v.translationY = dp(12).toFloat()
-        v.animate().alpha(1f).translationY(0f).setStartDelay(delayMs).setDuration(320).start()
-    }
-
     private fun genreRow(cat: String, correct: Int, total: Int, graduated: Int): View {
         if (largeText || (graduated > 0 && resources.configuration.screenWidthDp < 360)) {
             return column(side = 0, top = 8).apply {
@@ -1432,8 +1474,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // When the teeth have turned; everything after them is timed from here.
-        val after = if (reduceMotion()) 0L else 350L + 240L * sItems.size
+
 
         // The owl — did it evolve? (v0.17.0)
         val form = owlForm(newLevel)
@@ -1450,9 +1491,9 @@ class MainActivity : ComponentActivity() {
             evolved -> {
                 owlTexts.addView(label("進化した！", sizeHead, look.accent))
                 owlTexts.addView(label("$stageName になった", sizeBody, look.text))
-                if (!reduceMotion()) {
-                    owlView.scaleX = 0.5f; owlView.scaleY = 0.5f
-                    owlView.animate().scaleX(1f).scaleY(1f).setStartDelay(if (justFinished) after + 500 else 0).setDuration(380)
+                if (justFinished && !reduceMotion()) {
+                    owlView.scaleX = 0.84f; owlView.scaleY = 0.84f
+                    owlView.animate().scaleX(1f).scaleY(1f).setDuration(290)
                         .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
                 }
             }
@@ -1508,41 +1549,58 @@ class MainActivity : ComponentActivity() {
         })
         setContent(outer) { hero.topInset = it }
 
-        // The teeth turn gold first, then the level moves.
-        val startProgress = LevelSystem.progressInLevel(sStartXp, startLevel)
         val endProgress = LevelSystem.progressInLevel(store.xp, newLevel)
-        if (reduceMotion() || !justFinished) {
+        if (!justFinished) {
             bar.set(endProgress)
-        } else {
-            hero.reveal { if (onStage(hero)) Sounds.play(this, Sfx.STAR) }
-            // The answer is readable while the teeth turn gold.
-            stageReveal(owlRow, after)
-            stageReveal(rest, after + 300)
-            bar.set(startProgress)
-            bar.root.postDelayed({
-                if (leveledUp) {
-                    bar.animate(startProgress, 100)
-                    bar.root.postDelayed({ bar.set(endProgress) }, 480)
-                } else {
-                    bar.animate(startProgress, endProgress)
-                }
-            }, after + 200)
+            return
         }
+        if (!reduceMotion()) {
+            owlRow.arrive()
+            rest.arrive(5f)
+        }
+        val startProgress = LevelSystem.progressInLevel(sStartXp, startLevel)
+        bar.animate(startProgress, endProgress, leveledUp)
 
-        // Once, when the set has just been completed: the book on the shelf,
-        // then the one big sound, then the sparkle of a milestone.
-        if (!justFinished) return
-        fun cue(delayMs: Long, run: () -> Unit) = hero.postDelayed({ if (onStage(hero)) run() }, delayMs)
+        // A pause invalidates queued sounds even if we return to the same view.
+        val epoch = feedbackEpoch
+        fun live() = epoch == feedbackEpoch && onStage(hero)
+        fun cue(delay: Long, action: () -> Unit) = hero.postDelayed({ if (live()) action() }, delay)
         val graduated = afterGrads.indices.any { afterGrads[it] > sStartGrads.getOrElse(it) { _ -> afterGrads[it] } }
-        if (graduated) cue(after) { Sounds.play(this, Sfx.GRADUATE) }
         val big = Sfx.forResult(sCorrect, leveledUp && title != LevelSystem.titleForLevel(startLevel), evolved)
         val fanfare = leveledUp || (attempted > 0 && skipped == 0 && sCorrect == attempted)
-        cue(after + 350) {
-            if (fanfare) Haptics.fanfare(this)
-            if (big != null) Sounds.play(this, big)
+        val milestone = leveledUp && (newLevel % 10 == 0 || OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel))
+        // A slow frame can reveal several teeth at once. Keep their notes distinct.
+        var earned = 0
+        var played = 0
+        var finished = false
+        var ringing = false
+        fun playNext() {
+            if (!live() || ringing) return
+            if (played < earned) {
+                ringing = true
+                Sounds.play(this, Sfx.STAR, volume = 0.52f, rate = 0.94f + 0.06f * played)
+                played++
+                cue(95) {
+                    ringing = false
+                    playNext()
+                }
+            } else if (finished) {
+                if (graduated) Sounds.play(this, Sfx.GRADUATE)
+                val delay = if (graduated) Sfx.GRADUATE.ms else 50L
+                cue(delay) {
+                    if (fanfare) hero.pulse(TouchCue.REWARD)
+                    if (big != null) Sounds.play(this, big)
+                }
+                if (milestone) cue(delay + (big?.ms ?: 0L)) { Sounds.play(this, Sfx.MILESTONE) }
+            }
         }
-        if (leveledUp && (newLevel % 10 == 0 || OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel)))
-            cue(after + 350 + (big?.ms ?: 0)) { Sounds.play(this, Sfx.MILESTONE) }
+        hero.reveal(onGold = {
+            earned++
+            playNext()
+        }, onFinish = {
+            finished = true
+            playNext()
+        })
     }
 
     /** Still the screen the person is looking at? Late sounds check this first. */
@@ -1634,7 +1692,13 @@ class MainActivity : ComponentActivity() {
             totals = byGenre.map { it.size },
             lit = byGenre.map { qs -> qs.any { states[it.id] != null } },
             selected = pickedGenre, words = type.words(World.WHEEL), numbers = type.numbers(World.WHEEL),
-        ) { pickedGenre = it; start.text = ticket() }
+        ) {
+            pickedGenre = it
+            start.text = ticket()
+            start.pulse()
+            Sounds.wheel(this)
+            bounce(start)
+        }
         hero.lettering("カテゴリ", 20f, 16f, 110f, 34f, 24f, type.words(World.WHEEL), look.text)
         val main = column(top = 12, bottom = 8)
         main.addView(label("ゴンドラをタップしてジャンルを選ぶ", sizeSmall, look.text).apply { gravity = Gravity.CENTER })
