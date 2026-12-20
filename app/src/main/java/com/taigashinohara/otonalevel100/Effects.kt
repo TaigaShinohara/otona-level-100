@@ -10,16 +10,9 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import java.util.EnumMap
 
-/**
- * スマホのマナーに合わせる。サイレントでは音も振動も出さない。
- * マナー（バイブ）では振動だけ。音を出すのは通常モードのときだけ。
- * 設定画面は足さない。端末のモードが正です。
- */
+/** SEは通常モードのみ。触覚は着信モードに関係なく端末のタッチ設定に従う。 */
 object SoundPolicy {
     fun allowsSound(context: Context): Boolean = ringer(context) == AudioManager.RINGER_MODE_NORMAL
-
-    fun allowsHaptic(context: Context): Boolean =
-        ringer(context) != AudioManager.RINGER_MODE_SILENT // View respects system touch settings.
 
     private fun ringer(context: Context): Int = try {
         (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode
@@ -33,7 +26,7 @@ object SoundPolicy {
 internal enum class TouchCue { STEP, PRESS, REWARD }
 
 internal fun View.pulse(cue: TouchCue = TouchCue.STEP) {
-    if (!isAttachedToWindow || !isHapticFeedbackEnabled || !SoundPolicy.allowsHaptic(context)) return
+    if (!isAttachedToWindow || !isHapticFeedbackEnabled) return
     val effect = when (cue) {
         TouchCue.STEP -> HapticFeedbackConstants.CLOCK_TICK
         TouchCue.PRESS -> HapticFeedbackConstants.VIRTUAL_KEY
