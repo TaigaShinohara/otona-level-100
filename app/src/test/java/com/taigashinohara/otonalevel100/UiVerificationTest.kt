@@ -561,6 +561,28 @@ class UiVerificationTest {
 
     @Test
     @Config(qualifiers = "w320dp-h568dp-xxhdpi")
+    fun longAnswerStartsAtTheHeadlineAfterScrollingToTheLastChoice() {
+        val previous = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val a = launchWithQuestion("law9")
+            val scroll = allViews(a.window.decorView).filterIsInstance<ScrollView>().single()
+            scroll.scrollTo(0, scroll.getChildAt(0).height)
+            settle(a)
+            click(a, requireNotNull(Questions.byId("law9")).choices.last())
+            val headline = allViews(scroll).filterIsInstance<TextView>().single { it.text.startsWith("正解は") }
+            val visible = Rect()
+            assertTrue(headline.getLocalVisibleRect(visible))
+            assertEquals(0, visible.top)
+            assertButtonFullyVisible(a, "詳しく見る")
+            assertButtonFullyVisible(a, "結果を見る")
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-xxhdpi")
     fun narrowGenreListSelectsBeforeStarting() {
         val a = launch()
         click(a, "カテゴリ")

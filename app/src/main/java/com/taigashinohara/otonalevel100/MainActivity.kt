@@ -1063,6 +1063,13 @@ class MainActivity : ComponentActivity() {
             isVerticalScrollBarEnabled = true
             isScrollbarFadingEnabled = false
             addView(scrollCol)
+            // The old choice offset can land midway through a long answer.
+            // Wait for the first visible layout of the initially hidden feedback.
+            feedback.doOnLayout {
+                if (scrollY > it.top || it.top + feedback.getChildAt(0).bottom > scrollY + height) {
+                    scrollTo(0, it.top)
+                }
+            }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         body.addView(feedback.details, matchWrap(4))
         body.addView(nextBtn, matchWrap(6))
