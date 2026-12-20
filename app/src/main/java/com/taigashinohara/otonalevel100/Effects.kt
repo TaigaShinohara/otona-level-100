@@ -48,7 +48,7 @@ internal fun View.pulse(cue: TouchCue = TouchCue.STEP) {
 }
 
 // USAGE_TOUCH keeps the system's touch intensity and opt-out in effect even in silent mode.
-@android.annotation.TargetApi(33)
+@androidx.annotation.RequiresApi(33)
 private fun View.playAccent(cue: TouchCue): Boolean {
     val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return false
     if (!vibrator.hasVibrator()) return false
