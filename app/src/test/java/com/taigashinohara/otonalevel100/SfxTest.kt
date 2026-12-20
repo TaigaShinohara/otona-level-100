@@ -29,7 +29,7 @@ class SfxTest {
     @Test
     fun wrongAnswerIsSilent() {
         assertNull(Sfx.forAnswer(false, leveledUp = false, earned = false, streak = 0, nth = 0))
-        assertNull(Sfx.forResult(0, titleUp = false, evolved = false))
+        assertNull(Sfx.forResult(0, 5, titleUp = false, evolved = false))
     }
 
     @Test
@@ -46,9 +46,10 @@ class SfxTest {
     @Test
     fun theRarestThingWins() {
         assertEquals(Sfx.LEVEL_UP, Sfx.forAnswer(true, true, true, 3, 3))
-        assertEquals(Sfx.EVOLVE, Sfx.forResult(5, titleUp = true, evolved = true))
-        assertEquals(Sfx.TITLE_UP, Sfx.forResult(5, titleUp = true, evolved = false))
-        assertEquals(Sfx.SET_DONE, Sfx.forResult(1, titleUp = false, evolved = false))
+        assertEquals(Sfx.EVOLVE, Sfx.forResult(5, 5, titleUp = true, evolved = true))
+        assertEquals(Sfx.TITLE_UP, Sfx.forResult(5, 5, titleUp = true, evolved = false))
+        assertEquals(Sfx.CORRECT_C, Sfx.forResult(1, 5, titleUp = false, evolved = false))
+        assertEquals(Sfx.SET_DONE, Sfx.forResult(3, 3, titleUp = false, evolved = false))
     }
 
     @Test
@@ -56,7 +57,8 @@ class SfxTest {
         val heard = playSet(AudioManager.RINGER_MODE_NORMAL)
         assertEquals(1, heard(Sfx.CORRECT_A))
         assertEquals("one star per right answer", 1, heard(Sfx.STAR))
-        assertEquals(1, heard(Sfx.SET_DONE))
+        assertEquals(0, heard(Sfx.SET_DONE))
+        assertEquals(1, heard(Sfx.CORRECT_C))
     }
 
     @Test
@@ -141,7 +143,7 @@ class SfxTest {
 
     @Test
     fun quickReturnDoesNotReplayTheResult() {
-        val heard = playSet(AudioManager.RINGER_MODE_NORMAL, pauseAtResult = true)
+        val heard = playSet(AudioManager.RINGER_MODE_NORMAL, pauseAtResult = true, allRight = true)
         assertEquals(0, heard(Sfx.SET_DONE))
     }
 

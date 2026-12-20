@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
     private var sStartLevel = 1
     private var sMode = 0 // 0 daily, 1 weak-only, 2 due-review, 3 genre challenge
     private var sAnswered = false
+    private var sCardRevealed = false
     private var sChosen = -1
     private var sCounted = false
     // Result-screen growth (v0.17.0): per-item correctness and the
@@ -426,16 +427,33 @@ class MainActivity : ComponentActivity() {
             root.contentDescription = levelDescription(level, questionsLeft)
         }
         fun set(progress: Int) { root.progress = progress / 100f }
-        fun animate(from: Int, to: Int, leveledUp: Boolean) {
-            if (reduceMotion() || (!leveledUp && from == to)) { set(to); return }
-            set(from)
-            ValueAnimator.ofInt(from, if (leveledUp) 100 else to).apply {
-                duration = 290
-                addUpdateListener { set(it.animatedValue as Int) }
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) = set(to)
-                })
-                start()
+        // The old level owns the fill to 100%. Switch labels only when the meter rolls over.
+        fun animate(from: Int, to: Int, leveledUp: Boolean, updateLabel: () -> Unit = {}) {
+            if (reduceMotion() || (!leveledUp && from == to)) {
+                updateLabel()
+                set(to)
+                return
+            }
+            fun fill(start: Int, end: Int, ms: Long, done: () -> Unit) {
+                set(start)
+                ValueAnimator.ofInt(start, end).apply {
+                    duration = ms
+                    addUpdateListener { set(it.animatedValue as Int) }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) = done()
+                    })
+                    start()
+                }
+            }
+            if (leveledUp) {
+                fill(from, 100, 175) {
+                    updateLabel()
+                    levelLabel?.let { bounce(it) }
+                    fill(0, to, 145) {}
+                }
+            } else {
+                updateLabel()
+                fill(from, to, 240) {}
             }
         }
     }
@@ -488,7 +506,7 @@ class MainActivity : ComponentActivity() {
 
         if (saved != null && !saved.counted && saved.index < saved.items.size) {
             if (largeText) {
-                val step = if (saved.answered) "解説" else "問題"
+                val step = saved.positionLabel()
                 main.addView(label("全${saved.items.size}問・${saved.index + 1}問目の$step", sizeSmall, look.sub))
             }
             main.addView(primaryButton(resumeLabel(saved)) { resumeSavedSession() }, matchWrap(12))
@@ -775,7 +793,7 @@ class MainActivity : ComponentActivity() {
             ProgressStore.SavedSession(
                 sItems.map { ProgressStore.SavedItem(it.q.id, it.order) },
                 sIndex, sCorrect, sXp, sStreak, sStartXp, sMode, sAnswered, sChosen, sCounted,
-                sStartGrads, sResults.concatToString(), startLevel = sStartLevel
+                sStartGrads, sResults.concatToString(), startLevel = sStartLevel, cardRevealed = sCardRevealed
             )
         )
     }
@@ -803,6 +821,8 @@ class MainActivity : ComponentActivity() {
             else LevelSystem.levelForXp(sStartXp)
         // 現在の問題が消えた場合、その回答状態は別の問題に引き継がない。
         sAnswered = saved.answered && !compact.currentDropped
+        sCardRevealed = saved.cardRevealed && !sAnswered && !compact.currentDropped &&
+            sItems.getOrNull(sIndex)?.q?.type == QType.CARD
         sChosen = if (compact.currentDropped) -1 else saved.chosen
         sCounted = saved.counted
         // Saves from before v0.17.0 have no snapshot: fall back to "now", so
@@ -822,9 +842,15 @@ class MainActivity : ComponentActivity() {
     private fun savedName(saved: ProgressStore.SavedSession) =
         sessionName(saved.mode, saved.items.firstOrNull()?.let { Questions.byId(it.qid)?.category }, saved.items.size)
 
+    private fun ProgressStore.SavedSession.positionLabel() = when {
+        answered -> "解説"
+        cardRevealed -> "自己評価"
+        else -> "問題"
+    }
+
     private fun resumeLabel(saved: ProgressStore.SavedSession): String {
         val progress = "${saved.index + 1}/${saved.items.size}"
-        val position = if (saved.answered) "解説" else "問題"
+        val position = saved.positionLabel()
         return "${savedName(saved)}のつづき" + if (largeText) "" else "（$progress・$position）"
     }
 
@@ -914,6 +940,7 @@ class MainActivity : ComponentActivity() {
         if (picked.isEmpty()) { showScreen(if (mode == 3) 2 else 1); return }
         sItems = buildItems(picked)
         sIndex = 0; sCorrect = 0; sXp = 0; sStreak = 0
+        sCardRevealed = false
         sStartXp = store.xp; sMode = mode; sAnswered = false; sChosen = -1; sCounted = false
         sAiComment = null; sAiRequested = false
         sStartLevel = currentLevel(sStartXp)
@@ -1068,6 +1095,7 @@ class MainActivity : ComponentActivity() {
         }
         col.addView(hint)
         val cardBox = LinearLayout(this).apply {
+            tag = "card-answer"
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             val inset = dp(if (largeText) 12 else 24)
@@ -1092,6 +1120,7 @@ class MainActivity : ComponentActivity() {
 
         val stacked = largeText || resources.configuration.screenWidthDp < 350
         val judgeRow = LinearLayout(this).apply {
+            isBaselineAligned = false
             orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             visibility = View.GONE
         }
@@ -1130,6 +1159,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         flip = primaryButton("カードをめくる") {
+            sCardRevealed = true
+            persistSession()
             flip.visibility = View.INVISIBLE
             cardBox.pulse()
             Sounds.play(this, Sfx.CARD_FLIP)
@@ -1147,11 +1178,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         col.addView(flip, matchWrap(16))
-        if (sAnswered) {
-            flip.visibility = View.GONE
-            showBack()
-            settleJudgement(listOf(notYet, remembered), sChosen == 1)
-        }
+        if (sAnswered || sCardRevealed) showBack()
+        if (sAnswered) settleJudgement(listOf(notYet, remembered), sChosen == 1)
     }
 
     /** After judging a card, only the button that was pressed stays lit. */
@@ -1181,6 +1209,7 @@ class MainActivity : ComponentActivity() {
     private fun onCardJudged(item: SItem, remembered: Boolean, judgeButtons: List<Button>, feedback: LinearLayout, nextBtn: Button, miniBar: LevelBar) {
         if (sAnswered) return
         sAnswered = true
+        sCardRevealed = false
         sChosen = if (remembered) 1 else 0
         val xpBefore = store.xp
         val levelBefore = currentLevel(xpBefore)
@@ -1229,33 +1258,39 @@ class MainActivity : ComponentActivity() {
         }
         if (miniBar != null) {
             val endProgress = LevelSystem.progressInLevel(store.xp, levelNow)
-            if (animateBar && correct) {
-                val startProgress = LevelSystem.progressInLevel(xpBefore, levelBefore)
-                miniBar.animate(startProgress, endProgress, levelNow > levelBefore)
-            } else {
-                miniBar.set(endProgress)
+            val startProgress = LevelSystem.progressInLevel(xpBefore, levelBefore)
+            miniBar.animate(startProgress, endProgress, levelNow > levelBefore) {
+                miniBar.describeLevel(levelNow, approxQuestionsLeft(store.xp))
             }
-            miniBar.describeLevel(levelNow, approxQuestionsLeft(store.xp))
         }
-        (feedback.parent as LinearLayout).gravity = Gravity.TOP
-        showFeedback(item, correct, feedback, nextBtn, store.xp - xpBefore)
-        nextBtn.text = advanceLabel()
-        asPrimary(nextBtn)
-        // Align to a complete row while leaving room for the source. Long explanations start at the top.
         val content = feedback.parent as LinearLayout
         val scroll = content.parent as ScrollView
-        // The answer and its action can reflow in separate passes at large font sizes.
+        // Keep the space above the question when the explanation joins the column.
+        // Otherwise changing gravity moves the selected row before its mark can be read.
+        scroll.isScrollbarFadingEnabled = false
+        val anchor = content.getChildAt(0).top
+        if (animateBar && anchor > content.paddingTop) content.setPadding(0, anchor, 0, content.paddingBottom)
+        content.gravity = Gravity.TOP
+        val explanation = showFeedback(item, correct, feedback, nextBtn, store.xp - xpBefore,
+            levelNow.takeIf { it > levelBefore }, animateBar)
+        nextBtn.text = advanceLabel()
+        asPrimary(nextBtn)
+
+        // Reveal only the verdict and first lines. The source remains available by scrolling.
         feedback.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (top == oldTop && bottom == oldBottom) return@addOnLayoutChangeListener
             scroll.post {
-                val overflow = minOf(feedback.top, feedback.bottom - scroll.height)
-                val target = if (overflow <= 0) 0 else (0 until content.childCount)
-                    .map { content.getChildAt(it) }
-                    .first { it.visibility == View.VISIBLE && it.top >= overflow }.top
-                val extra = if (target == 0) 0 else (target + scroll.height - content.height).coerceAtLeast(0)
-                scroll.clipToPadding = false
-                scroll.setPadding(0, 0, 0, extra)
-                if (!animateBar || reduceMotion()) scroll.scrollTo(0, target) else scroll.smoothScrollTo(0, target)
+                val introduction = minOf(explanation.height, explanation.lineHeight * 2)
+                val needed = feedback.top + explanation.top + introduction + dp(6)
+                val first = if (q.type == QType.CARD && !correct) {
+                    // Keep the single answer on screen even with a very large font.
+                    content.findViewWithTag<View>("card-answer").top
+                } else feedback.top
+                val target = (needed - scroll.height).coerceIn(0, first)
+                if (target > scroll.scrollY || scroll.scrollY > first) {
+                    if (!animateBar || reduceMotion()) scroll.scrollTo(0, target)
+                    else scroll.smoothScrollTo(0, target)
+                }
             }
         }
     }
@@ -1317,35 +1352,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showFeedback(item: SItem, correct: Boolean, feedback: LinearLayout, nextBtn: Button, xpGain: Int) {
+    private fun showFeedback(
+        item: SItem, correct: Boolean, feedback: LinearLayout, nextBtn: Button, xpGain: Int,
+        newLevel: Int?, animate: Boolean,
+    ): TextView {
         val q = item.q
         feedback.removeAllViews()
         feedback.visibility = View.VISIBLE
         feedback.setPadding(dp(4), dp(14), dp(4), dp(8))
-        if (!reduceMotion()) {
-            feedback.translationY = dp(10).toFloat(); feedback.alpha = 0f
-            feedback.animate().translationY(0f).alpha(1f).setDuration(200).start()
-        }
-        val answerText = if (q.type == QType.CARD) q.cardBack else item.choices[item.answerIndex]
-        // Praise (v0.13.0): a correct answer is celebrated out loud, with the
-        // phrase rotating and streaks getting their own line.
         val headline = when {
-            correct && q.type == QType.CARD -> Praise.forCard(store.totalAnswered)
+            newLevel != null -> if (q.type == QType.CARD) "思い出せた！ Lv. $newLevel にアップ！"
+                else "正解！ Lv. $newLevel にアップ！"
+            q.type == QType.CARD -> if (correct) Praise.forCard(store.totalAnswered) else null
             correct -> "正解！ ${Praise.forCorrect(sStreak, store.totalAnswered)}"
-            else -> "正解は「$answerText」"
+            else -> "正解は「${item.choices[item.answerIndex]}」"
         }
-        feedback.addView(heading(headline, look.accent))
+        headline?.let { feedback.addView(heading(it, look.accent)) }
         if (correct && xpGain > 0) {
             val xpLabel = label("+${xpGain} ポイント", sizeBody, look.text)
             feedback.addView(xpLabel, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            if (!reduceMotion()) {
-                xpLabel.scaleX = 0.6f; xpLabel.scaleY = 0.6f
-                xpLabel.animate().scaleX(1f).scaleY(1f).setDuration(240)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(2.5f)).start()
-            }
         }
-        feedback.addView(label(q.explanation, sizeBody, look.text, bodyLeading = true))
+        val explanation = label(q.explanation, sizeBody, look.text, bodyLeading = true)
+        feedback.addView(explanation)
+        if (animate && !reduceMotion()) explanation.arrive(4f)
         feedback.addView(label("場面：${q.scene}", sizeSmall, look.sub))
         val reference = QuestionSources.referenceFor(q)
         if (!reference.isSource) feedback.addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
@@ -1367,6 +1397,7 @@ class MainActivity : ComponentActivity() {
         } else {
             feedback.addView(link, matchWrap(10))
         }
+        return explanation
     }
 
     private fun goNext() {
@@ -1376,6 +1407,7 @@ class MainActivity : ComponentActivity() {
             sStreak = 0
         }
         sIndex++
+        sCardRevealed = false
         sAnswered = false
         sChosen = -1
         persistSession()
@@ -1438,7 +1470,11 @@ class MainActivity : ComponentActivity() {
         bar.describeLevel(newLevel, approxQuestionsLeft(store.xp))
         main.addView(bar.root, matchWrap(4))
         val summary = listOfNotNull(
-            if (attempted > 0) "+${sXp} ポイント" else null,
+            when {
+                attempted == 0 -> null
+                sXp == 0 && sCorrect > 0 -> "復習予定外の練習は加点なし"
+                else -> "+$sXp ポイント"
+            },
             if (skipped > 0) "スキップ ${skipped}問" else null
         )
         main.addView(label(summary.joinToString("　"), sizeSmall, look.sub), matchWrap(6))
@@ -1491,11 +1527,6 @@ class MainActivity : ComponentActivity() {
             evolved -> {
                 owlTexts.addView(label("進化した！", sizeHead, look.accent))
                 owlTexts.addView(label("$stageName になった", sizeBody, look.text))
-                if (justFinished && !reduceMotion()) {
-                    owlView.scaleX = 0.84f; owlView.scaleY = 0.84f
-                    owlView.animate().scaleX(1f).scaleY(1f).setDuration(290)
-                        .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
-                }
             }
             branchReady -> owlTexts.addView(label("フクロウ：$stageName", sizeBody, look.text))
             else -> {
@@ -1559,16 +1590,17 @@ class MainActivity : ComponentActivity() {
             rest.arrive(5f)
         }
         val startProgress = LevelSystem.progressInLevel(sStartXp, startLevel)
-        bar.animate(startProgress, endProgress, leveledUp)
+        // The result already names the final level. Show only its own progress.
+        bar.animate(if (leveledUp) 0 else startProgress, endProgress, leveledUp = false)
 
         // A pause invalidates queued sounds even if we return to the same view.
         val epoch = feedbackEpoch
         fun live() = epoch == feedbackEpoch && onStage(hero)
         fun cue(delay: Long, action: () -> Unit) = hero.postDelayed({ if (live()) action() }, delay)
         val graduated = afterGrads.indices.any { afterGrads[it] > sStartGrads.getOrElse(it) { _ -> afterGrads[it] } }
-        val big = Sfx.forResult(sCorrect, leveledUp && title != LevelSystem.titleForLevel(startLevel), evolved)
+        val big = Sfx.forResult(sCorrect, sItems.size, leveledUp && title != LevelSystem.titleForLevel(startLevel), evolved)
         val fanfare = leveledUp || (attempted > 0 && skipped == 0 && sCorrect == attempted)
-        val milestone = leveledUp && (newLevel % 10 == 0 || OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel))
+        val milestone = !evolved && leveledUp && (newLevel % 10 == 0 || OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel))
         // A slow frame can reveal several teeth at once. Keep their notes distinct.
         var earned = 0
         var played = 0
@@ -1589,7 +1621,17 @@ class MainActivity : ComponentActivity() {
                 val delay = if (graduated) Sfx.GRADUATE.ms else 50L
                 cue(delay) {
                     if (fanfare) hero.pulse(TouchCue.REWARD)
-                    if (big != null) Sounds.play(this, big)
+                    if (evolved && !reduceMotion()) {
+                        owlView.animate().scaleX(1.12f).scaleY(1.12f).setDuration(110)
+                            .withEndAction {
+                                owlView.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
+                            }.start()
+                    }
+                    when (big) {
+                        null -> Unit
+                        Sfx.CORRECT_C -> Sounds.play(this, big, volume = 0.7f, rate = 0.92f)
+                        else -> Sounds.play(this, big)
+                    }
                 }
                 if (milestone) cue(delay + (big?.ms ?: 0L)) { Sounds.play(this, Sfx.MILESTONE) }
             }
