@@ -524,7 +524,7 @@ class MainActivity : ComponentActivity() {
             actions.addView(quietButton(if (largeText) "新しく5問を始める" else "今日の5問を新しくはじめる") { requestSession(0) }, 0, matchWrap())
         } else {
             actions.addView(primaryButton(if (doneToday) "おかわり5問" else "今日の5問をはじめる") { requestSession(0) }, matchWrap(6))
-            actions.addView(quietButton(if (doneToday) "かるく おかわり3問" else "かるく3問で はじめる") {
+            actions.addView(quietButton(if (doneToday) "おかわり3問" else "かるく3問") {
                 requestSession(0, size = 3)
             }.apply {
                 contentDescription = if (doneToday) "時間がなければ、3問だけおかわりする" else "時間がなければ、3問だけ始める"
@@ -539,19 +539,24 @@ class MainActivity : ComponentActivity() {
             val qs = Questions.all.filter { it.category == cat }
             if (qs.isEmpty()) 0f else qs.count { q -> states[q.id]?.let(ReviewLogic::isGraduated) == true } / qs.size.toFloat()
         }
-        rest.addView(BottleShelf(this, rates, type.words(World.TONIC), dark).apply {
-            maxHeight = dp((resources.configuration.screenHeightDp - 540).coerceIn(96, 212))
-            isClickable = true
+        val shelf = column(side = 0).apply {
+            foreground = focusRing()
             isFocusable = true
-            contentDescription = "ジャンルごとの進み具合。カテゴリで詳しく見る"
+            contentDescription = "ジャンルの進み具合。カテゴリを開く"
             parkPress()
             setOnClickListener { pulse(); showScreen(2) }
-        }, matchWrap(8))
-        rest.addView(label(if (largeText) "瓶からジャンルを選ぶ" else "瓶をタップしてジャンルを選ぶ →", sizeSmall, look.sub), matchWrap(6))
+        }
+        shelf.addView(BottleShelf(this, rates, type.words(World.TONIC), dark).apply {
+            maxHeight = dp((resources.configuration.screenHeightDp - 540).coerceIn(96, 212))
+        }, matchWrap())
+        shelf.addView(caption("進み具合をカテゴリで見る").apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, matchWrap(6))
+        rest.addView(shelf, matchWrap(8))
 
         // Seasonal note (v0.15.0): only while a calendar event is active.
         Seasonal.activeOn(LocalDate.ofEpochDay(today))?.let { (ev, window) ->
-            rest.addView(label("今日は何の日", sizeHead, look.text), matchWrap(20))
+            rest.addView(heading("今日は何の日"), matchWrap(20))
             val now = LocalDate.ofEpochDay(today)
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(DayLeaf(this, now.monthValue, now.dayOfMonth, type.words(World.TONIC), type.numbers(World.TONIC)),
@@ -568,8 +573,8 @@ class MainActivity : ComponentActivity() {
         // tap on the owl brings it back.
         if (OwlGrowth.canBranch(level)) {
             val chooser = column(side = 0, top = 20)
-            chooser.addView(label(if (form.path == OwlGrowth.PATH_NONE) "フクロウが進化のとき！ どっちに育てる？"
-                else "進化の方向", sizeHead, look.text))
+            chooser.addView(heading(if (form.path == OwlGrowth.PATH_NONE) "どっちに育てる？"
+                else "進化の方向"))
             chooser.addView(evolutionOptions(form) { showScreen(0) }, matchWrap(8))
             chooser.visibility = if (form.path == OwlGrowth.PATH_NONE) View.VISIBLE else View.GONE
             rest.addView(chooser)
@@ -668,7 +673,7 @@ class MainActivity : ComponentActivity() {
         val retryBtn = secondaryButton("状態を再確認する") {}
         val actions = listOf(prepareBtn, retryBtn, tryBtn)
         listOf(retryBtn, tryBtn).forEach { col.addView(it, matchWrap(10)) }
-        col.addView(secondaryButton("ホームに戻る") { showScreen(0) }, matchWrap(10))
+        col.addView(quietButton("ホームに戻る") { showScreen(0) }, matchWrap(10))
 
         fun update(status: AiStatus?, result: String? = null) {
             statusLabel.text = status?.let(::statusText) ?: "状態：確認中…"
@@ -900,8 +905,8 @@ class MainActivity : ComponentActivity() {
         val board = column(side = 20, top = 16, bottom = 8).apply {
             background = solid(look.bg, maxOf(look.ctaRadius, 10), line, 3)
         }
-        board.addView(label(title, 20f, look.text).apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isAccessibilityHeading = true })
-        board.addView(label(message, sizeBody, look.sub))
+        board.addView(heading(title))
+        board.addView(label(message, sizeBody, look.sub, bodyLeading = true))
         val dialog = AlertDialog.Builder(this).create()
         board.buttons { dialog.dismiss() }
         val sheet = column(side = 0)
@@ -1144,8 +1149,7 @@ class MainActivity : ComponentActivity() {
 
     private fun buildCard(item: SItem, col: LinearLayout, feedback: AnswerFeedback, nextBtn: Button, miniBar: LevelBar, controls: LinearLayout): QuestionFocus {
         val q = item.q
-        val hint = label("答えを思い浮かべてから、めくってください", sizeSmall, look.sub).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
+        val hint = caption("答えを思い浮かべてみよう").apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         col.addView(hint)
@@ -1454,17 +1458,17 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------- Result (E): one tooth per question ----------
-    private fun genreRow(cat: String, correct: Int, total: Int, graduated: Int): View {
+    private fun genreRow(cat: String, score: String?, graduated: Int): View {
         if (largeText || (graduated > 0 && resources.configuration.screenWidthDp < 360)) {
             return column(side = 0, top = 8).apply {
                 addView(label(cat, sizeBody, look.text))
-                addView(label("${total}問中 ${correct}問正解", sizeSmall, look.sub))
+                if (score != null) addView(label(score, sizeSmall, look.sub))
                 if (graduated > 0) addView(label("卒業 +$graduated", sizeSmall, look.accent))
             }
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(label(cat, sizeBody, look.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(label("${total}問中 ${correct}問 正解", sizeBody, look.text))
+        if (score != null) row.addView(label(score, sizeBody, look.text))
         if (graduated > 0) row.addView(label("卒業 +$graduated", sizeBody, look.accent), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) })
         return row
@@ -1564,7 +1568,7 @@ class MainActivity : ComponentActivity() {
         val stageName = OwlGrowth.stageName(form.stage, form.path)
         when {
             evolved -> {
-                owlTexts.addView(label("進化した！", sizeHead, look.accent))
+                owlTexts.addView(heading("進化した！", look.accent))
                 owlTexts.addView(label("$stageName になった", sizeBody, look.text))
             }
             branchReady -> owlTexts.addView(label("フクロウ：$stageName", sizeBody, look.text))
@@ -1587,8 +1591,13 @@ class MainActivity : ComponentActivity() {
         Questions.categories.forEachIndexed { idx, cat ->
             val answered = sItems.indices.filter { sItems[it].q.category == cat && sResults.getOrNull(it) != '-' }
             if (answered.isEmpty()) return@forEachIndexed
-            rest.addView(genreRow(cat, answered.count { sResults.getOrNull(it) == '1' }, answered.size,
-                afterGrads[idx] - sStartGrads.getOrElse(idx) { afterGrads[idx] }))
+            val graduated = afterGrads[idx] - sStartGrads.getOrElse(idx) { afterGrads[idx] }
+            // A single genre already has its score in the heading.
+            val score = if (answered.size == attempted) null else {
+                val correct = answered.count { sResults.getOrNull(it) == '1' }
+                "${answered.size}問中 ${correct}問正解"
+            }
+            rest.addView(genreRow(cat, score, graduated))
         }
 
 
@@ -1737,7 +1746,7 @@ class MainActivity : ComponentActivity() {
             if (due.isNotEmpty()) {
                 actions.addView(secondaryButton("苦手を集中練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, 0, matchWrap().apply { bottomMargin = dp(6) })
             }
-            rest.addView(label(if (largeText) "苦手な問題の例" else "苦手な問題の例（全${weak.size}問から）", sizeBody, look.text), matchWrap(14))
+            rest.addView(heading(if (weak.size <= 3) "苦手な問題" else "苦手な問題から3問（全${weak.size}問）"), matchWrap(14))
             weak.take(3).forEach { q ->
                 rest.addView(label("・${q.prompt}", sizeSmall, look.sub), matchWrap(6))
             }
@@ -1777,9 +1786,9 @@ class MainActivity : ComponentActivity() {
         }
         hero.lettering("カテゴリ", 20f, 16f, 110f, 34f, 24f, type.words(World.WHEEL), look.text)
         val main = column(top = 12, bottom = 8)
-        main.addView(label("ゴンドラをタップしてジャンルを選ぶ", sizeSmall, look.text).apply { gravity = Gravity.CENTER })
+        main.addView(caption("ゴンドラでジャンルを選ぶ"))
         main.addView(secondaryButton("一覧から選ぶ") {
-            notice("ジャンルを選ぶ", "覚えた問題数と全問題数を表示しています。") { close ->
+            notice("ジャンルを選ぶ", "覚えた問題数 / 全問題数") { close ->
                 Questions.categories.forEachIndexed { i, genre ->
                     val prefix = if (i == pickedGenre) "✓ " else ""
                     val separator = if (largeText) "\n" else "　"
@@ -1792,6 +1801,10 @@ class MainActivity : ComponentActivity() {
             }
         }, matchWrap(4))
         setPage(HeroPage(this, hero, main, null).apply { minHero = 0.6f }, hero, start)
+    }
+
+    private fun caption(text: String) = label(text, sizeSmall, look.sub).apply {
+        gravity = Gravity.CENTER_HORIZONTAL
     }
 
     private fun heading(text: String, color: Int = look.text) = label(text, sizeHead, color).apply {
