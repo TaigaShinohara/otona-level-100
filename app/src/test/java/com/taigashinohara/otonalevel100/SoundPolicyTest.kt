@@ -10,33 +10,30 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** 音と振動は、スマホのマナーに従う。 */
+/** SEは通常モードでのみ再生する。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SoundPolicyTest {
 
     @Test
-    fun silentModePlaysNothing() {
+    fun silentModeMutesSound() {
         val context = RuntimeEnvironment.getApplication()
         ringer(context).ringerMode = AudioManager.RINGER_MODE_SILENT
         assertFalse(SoundPolicy.allowsSound(context))
-        assertFalse(SoundPolicy.allowsHaptic(context))
     }
 
     @Test
-    fun vibrateModeHapticOnly() {
+    fun vibrateModeMutesSound() {
         val context = RuntimeEnvironment.getApplication()
         ringer(context).ringerMode = AudioManager.RINGER_MODE_VIBRATE
         assertFalse(SoundPolicy.allowsSound(context))
-        assertTrue(SoundPolicy.allowsHaptic(context))
     }
 
     @Test
-    fun normalModeAllowsBoth() {
+    fun normalModeAllowsSound() {
         val context = RuntimeEnvironment.getApplication()
         ringer(context).ringerMode = AudioManager.RINGER_MODE_NORMAL
         assertTrue(SoundPolicy.allowsSound(context))
-        assertTrue(SoundPolicy.allowsHaptic(context))
     }
 
     private fun ringer(context: Context): AudioManager =

@@ -88,22 +88,27 @@ class SfxTest {
     }
 
     @Test
-    fun touchRespectsSilentModeAndViewOptOut() {
+    fun silentModeKeepsTheWholeSetQuiet() {
+        val heard = playSet(AudioManager.RINGER_MODE_SILENT, allRight = true)
+        assertEquals(0, Sfx.entries.sumOf { heard(it) })
+    }
+
+    @Test
+    fun touchWorksInEveryRingerModeAndRespectsViewOptOut() {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val view = a.window.decorView
         val audio = a.getSystemService(AudioManager::class.java)
-        audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
-        view.pulse()
-        assertEquals(HapticFeedbackConstants.CLOCK_TICK, shadowOf(view).lastHapticFeedbackPerformed())
-        audio.ringerMode = AudioManager.RINGER_MODE_SILENT
-        view.pulse(TouchCue.REWARD)
-        assertEquals(HapticFeedbackConstants.CLOCK_TICK, shadowOf(view).lastHapticFeedbackPerformed())
-        audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
+        for (mode in listOf(AudioManager.RINGER_MODE_NORMAL, AudioManager.RINGER_MODE_VIBRATE, AudioManager.RINGER_MODE_SILENT)) {
+            audio.ringerMode = mode
+            view.pulse()
+            assertEquals(HapticFeedbackConstants.CLOCK_TICK, shadowOf(view).lastHapticFeedbackPerformed())
+            view.pulse(TouchCue.PRESS)
+            assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, shadowOf(view).lastHapticFeedbackPerformed())
+            view.pulse(TouchCue.REWARD)
+            assertEquals(HapticFeedbackConstants.CONFIRM, shadowOf(view).lastHapticFeedbackPerformed())
+        }
         view.isHapticFeedbackEnabled = false
-        view.pulse(TouchCue.PRESS)
-        assertEquals(HapticFeedbackConstants.CLOCK_TICK, shadowOf(view).lastHapticFeedbackPerformed())
-        view.isHapticFeedbackEnabled = true
-        view.pulse(TouchCue.REWARD)
+        view.pulse()
         assertEquals(HapticFeedbackConstants.CONFIRM, shadowOf(view).lastHapticFeedbackPerformed())
     }
 
