@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ScrollView
 import android.widget.TextView
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
@@ -327,6 +328,7 @@ class UiVerificationTest {
         assertEquals(2, store.levelFloor)
         assertEquals(1, store.loadSession()?.startLevel)
         assertTrue(texts(activity).contains("Lv. 2"))
+        assertTrue(texts(activity).contains("正解！ Lv. 2 にアップ！"))
 
         val reopened = launch()
         click(reopened, "結果を見る")
@@ -700,6 +702,61 @@ class UiVerificationTest {
     }
 
     @Test
+    fun revealedCardReturnsToSelfAssessmentWithoutScoringOrRepeatingTheAnswer() {
+        val card = launchWithQuestion("keigo3")
+        val store = ProgressStore(card)
+        assertFalse(requireNotNull(store.loadSession()).cardRevealed)
+        click(card, "カードをめくる")
+        assertTrue(requireNotNull(store.loadSession()).cardRevealed)
+        click(card, "ホーム")
+        click(card, texts(card).single { it.contains("つづき") && it.contains("自己評価") })
+        assertEquals(null, findButton(card, "カードをめくる"))
+        assertButtonFullyVisible(card, "思い出せた")
+        assertEquals(0, store.totalAnswered)
+        val restored = launch()
+        assertEquals(null, findButton(restored, "カードをめくる"))
+        click(restored, "まだだった")
+        val q = requireNotNull(Questions.byId("keigo3"))
+        assertEquals(1, texts(restored).count { it == q.cardBack })
+        assertFalse(texts(restored).any { it.startsWith("正解は「") })
+        assertTrue(texts(restored).contains(q.explanation))
+        assertFalse(requireNotNull(store.loadSession()).cardRevealed)
+        assertEquals(1, store.totalAnswered)
+        assertEquals(0, store.xp)
+    }
+
+    @Test
+    fun earlyPracticeExplainsZeroPointsWithoutChangingReviewDate() {
+        val a = launchWithQuestion("keigo1")
+        val store = ProgressStore(a)
+        val state = ReviewLogic.State(1, ProgressStore.today() + 1, 1)
+        val q = requireNotNull(Questions.byId("keigo1"))
+        store.saveState(q.id, state)
+        click(a, q.choices[q.answerIndex])
+        click(a, "結果を見る")
+        assertEquals(0, store.xp)
+        assertEquals(state, store.stateFor(q.id))
+        assertTrue(texts(a).any { it.contains("加点なし") })
+        assertFalse(texts(a).any { it.contains("+0 ポイント") })
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
+    fun answerKeepsTheSelectedRowWhenTheExplanationFits() {
+        val a = launchWithQuestion("kanji52")
+        val q = requireNotNull(Questions.byId("kanji52"))
+        val choice = q.choices[q.answerIndex]
+        val row = requireNotNull(findButton(a, choice))
+        val before = Rect()
+        assertTrue(row.getGlobalVisibleRect(before))
+        click(a, choice)
+        val after = Rect()
+        assertTrue(row.getGlobalVisibleRect(after))
+        assertEquals(before.top, after.top)
+        assertButtonFullyVisible(a, "結果を見る")
+    }
+
+    @Test
     fun beginner_cardAndWrongAnswer() {
         val card = launchWithQuestion("keigo3")
         capture(card, "beginner-card")
@@ -712,8 +769,22 @@ class UiVerificationTest {
         val wrong = question.choices.first { it != question.choices[question.answerIndex] }
         click(quiz, wrong)
         val source = texts(quiz).first { it.startsWith("出典を開く") || it.startsWith("関連資料を開く") }
-        assertButtonFullyVisible(quiz, source)
+        val verdict = allViews(quiz.window.decorView).filterIsInstance<TextView>()
+            .single { it.text.startsWith("正解は「") }
+        val bounds = Rect()
+        assertTrue(verdict.getGlobalVisibleRect(bounds))
+        assertEquals(verdict.height, bounds.height())
+        val reason = allViews(quiz.window.decorView).filterIsInstance<TextView>()
+            .single { it.text == question.explanation }
+        assertTrue(reason.getGlobalVisibleRect(bounds))
+        assertTrue(bounds.height() >= reason.lineHeight)
         capture(quiz, "beginner-wrong")
+        val scroll = allViews(quiz.window.decorView).filterIsInstance<ScrollView>().single()
+        scroll.scrollTo(0, scroll.getChildAt(0).height)
+        settle(quiz)
+        assertButtonFullyVisible(quiz, source)
+        click(quiz, source)
+        assertEquals(QuestionSources.referenceFor(question).url, shadowOf(quiz).nextStartedActivity.dataString)
     }
 
     @Test

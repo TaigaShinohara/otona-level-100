@@ -101,10 +101,11 @@ enum class Sfx(val res: Int, val ms: Long) {
         }
 
         /** The one big sound of a finished set: the rarest thing that happened wins. */
-        fun forResult(correct: Int, titleUp: Boolean, evolved: Boolean): Sfx? = when {
+        fun forResult(correct: Int, total: Int, titleUp: Boolean, evolved: Boolean): Sfx? = when {
             evolved -> EVOLVE
             titleUp -> TITLE_UP
-            correct > 0 -> SET_DONE
+            correct > 0 && correct == total -> SET_DONE
+            correct > 0 -> CORRECT_C
             else -> null
         }
     }

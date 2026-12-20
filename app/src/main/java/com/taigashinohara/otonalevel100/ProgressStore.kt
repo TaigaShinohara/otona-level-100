@@ -132,7 +132,8 @@ class ProgressStore(context: Context) {
         // as a "101-.." string aligned with items (a hyphen is a skip).
         val startGrads: List<Int> = emptyList(),
         val results: String = "",
-        val startLevel: Int? = null
+        val startLevel: Int? = null,
+        val cardRevealed: Boolean = false
     )
 
     fun saveSession(s: SavedSession) {
@@ -140,6 +141,7 @@ class ProgressStore(context: Context) {
             .putString("s_items", s.items.joinToString(";") { it.qid + ":" + it.order.joinToString(",") })
             .putInt("s_index", s.index).putInt("s_correct", s.correct).putInt("s_xp", s.xp)
             .putInt("s_streak", s.streak).putInt("s_startXp", s.startXp).putInt("s_mode", s.mode)
+            .putBoolean("s_cardRevealed", s.cardRevealed)
             .putBoolean("s_answered", s.answered).putInt("s_chosen", s.chosen)
             .putBoolean("s_counted", s.counted)
             .putString("s_startGrads", s.startGrads.joinToString(","))
@@ -168,7 +170,8 @@ class ProgressStore(context: Context) {
             prefs.getBoolean("s_counted", false),
             prefs.getString("s_startGrads", "")?.split(",")?.mapNotNull { it.toIntOrNull() } ?: emptyList(),
             prefs.getString("s_results", "") ?: "",
-            prefs.getInt("s_startLevel", 0).takeIf { it in 1..LevelSystem.MAX_LEVEL }
+            prefs.getInt("s_startLevel", 0).takeIf { it in 1..LevelSystem.MAX_LEVEL },
+            prefs.getBoolean("s_cardRevealed", false)
         )
     }
 
@@ -176,7 +179,7 @@ class ProgressStore(context: Context) {
         prefs.edit()
             .remove("s_items").remove("s_index").remove("s_correct").remove("s_xp")
             .remove("s_streak").remove("s_startXp").remove("s_mode")
-            .remove("s_answered").remove("s_chosen").remove("s_counted")
+            .remove("s_cardRevealed").remove("s_answered").remove("s_chosen").remove("s_counted")
             .remove("s_startGrads").remove("s_results").remove("s_startLevel")
             .apply()
     }
