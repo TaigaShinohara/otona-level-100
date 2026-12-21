@@ -2,11 +2,20 @@ package com.taigashinohara.otonalevel100
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 
 /** On-device progress: XP, per-question Leitner state, totals. No account, no network. */
 class ProgressStore(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("otona_progress", Context.MODE_PRIVATE)
+
+    // Self-reported use outside the app is independent of scores and review intervals.
+    fun usedIds(): Set<String> = prefs.getStringSet("used_in_life", emptySet()).orEmpty().toSet()
+
+    fun toggleUsed(id: String) {
+        val ids = usedIds()
+        prefs.edit { putStringSet("used_in_life", if (id in ids) ids - id else ids + id) }
+    }
 
     var xp: Int
         get() = prefs.getInt("xp", 0)
