@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -25,6 +26,55 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
 class SfxTest {
+
+    @After
+    fun releaseSounds() = Sounds.release()
+
+    @Test
+    fun firstTapWaitsForItsSampleAndPlaysOnceWithOriginalSettings() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.getSystemService(AudioManager::class.java).ringerMode = AudioManager.RINGER_MODE_NORMAL
+        val pool = shadowOf(requireNotNull(Sounds.pool)) as ShadowSoundPool
+        tap(a, wait = false) { it == "今日の5問をはじめる" }
+        pool.notifyResourceLoaded(Sfx.STAR.res, true)
+        val start = Sfx.GRADUATE.res
+        assertEquals(0, pool.getResourcePlaybacks(start).size)
+        pool.notifyResourceLoaded(start, true)
+        val sound = pool.getResourcePlaybacks(start).single()
+        assertEquals(0.4f, sound.leftVolume)
+        assertEquals(0.86f, sound.rate)
+        pool.notifyResourceLoaded(start, true)
+        assertEquals(1, pool.getResourcePlaybacks(start).size)
+    }
+
+    @Test
+    fun pauseCancelsStartupSoundEvenAfterResume() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = controller.get()
+        a.getSystemService(AudioManager::class.java).ringerMode = AudioManager.RINGER_MODE_NORMAL
+        val pool = shadowOf(requireNotNull(Sounds.pool)) as ShadowSoundPool
+        Sounds.play(a, Sfx.CARD_FLIP)
+        controller.pause().resume()
+        pool.notifyResourceLoaded(Sfx.CARD_FLIP.res, true)
+        assertEquals(0, pool.getResourcePlaybacks(Sfx.CARD_FLIP.res).size)
+    }
+
+    @Test
+    fun pendingSoundsRespectNewerCuesMuteAndLoadFailure() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val audio = a.getSystemService(AudioManager::class.java)
+        audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
+        val pool = shadowOf(requireNotNull(Sounds.pool)) as ShadowSoundPool
+        Sounds.play(a, Sfx.GRADUATE)
+        Sounds.play(a, Sfx.CORRECT_A)
+        pool.notifyResourceLoaded(Sfx.GRADUATE.res, true)
+        audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+        pool.notifyResourceLoaded(Sfx.CORRECT_A.res, true)
+        audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
+        Sounds.play(a, Sfx.CARD_FLIP)
+        pool.notifyResourceLoaded(Sfx.CARD_FLIP.res, false)
+        assertEquals(0, Sfx.entries.sumOf { pool.getResourcePlaybacks(it.res).size })
+    }
 
     @Test
     fun wrongAnswerIsSilent() {
@@ -80,6 +130,7 @@ class SfxTest {
         a.getSystemService(AudioManager::class.java).ringerMode = AudioManager.RINGER_MODE_NORMAL
         tap(a) { it == "カテゴリ" }
         val pool = shadowOf(requireNotNull(Sounds.pool)) as ShadowSoundPool
+        Sfx.entries.forEach { pool.notifyResourceLoaded(it.res, true) }
         pool.clearPlayed()
         val wheel = walk(a.window.decorView).filterIsInstance<WheelScene>().single()
         wheel.pick(1)
@@ -159,6 +210,7 @@ class SfxTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val pool = shadowOf(requireNotNull(Sounds.pool)) as ShadowSoundPool
+        Sfx.entries.forEach { pool.notifyResourceLoaded(it.res, true) }
         pool.clearPlayed()
         val heard = { s: Sfx -> pool.getResourcePlaybacks(s.res).size }
         settle()

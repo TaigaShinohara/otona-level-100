@@ -116,6 +116,9 @@ object Sounds {
     internal var pool: SoundPool? = null
         private set
     private val ids = EnumMap<Sfx, Int>(Sfx::class.java)
+    private val ready = mutableSetOf<Int>()
+    private data class Pending(val id: Int, val volume: Float, val rate: Float)
+    private var pending: Pending? = null
     private val streams = mutableListOf<Int>()
     private var lastWheelTick: Long? = null
 
@@ -127,7 +130,22 @@ object Sounds {
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
             ).build()
-            for (s in Sfx.entries) ids[s] = p.load(context.applicationContext, s.res, 1)
+            val app = context.applicationContext
+            // Registered on the main thread, before any asynchronous decode starts.
+            p.setOnLoadCompleteListener { source, id, status ->
+                if (source !== pool) return@setOnLoadCompleteListener
+                if (status == 0) ready.add(id) else ids.values.remove(id)
+                val request = pending ?: return@setOnLoadCompleteListener
+                if (request.id != id) return@setOnLoadCompleteListener
+                pending = null
+                if (status == 0 && SoundPolicy.allowsSound(app)) {
+                    playReady(source, id, request.volume, request.rate)
+                }
+            }
+            for (s in Sfx.entries) {
+                val id = p.load(app, s.res, 1)
+                if (id != 0) ids[s] = id
+            }
             pool = p
         } catch (e: Exception) {
             // Best effort only.
@@ -143,9 +161,19 @@ object Sounds {
     }
 
     fun play(context: Context, sfx: Sfx, volume: Float = 1f, rate: Float = 1f) {
+        // Never replay an older interaction after a more recent cue.
+        pending = null
         if (!SoundPolicy.allowsSound(context)) return
         val p = pool ?: return
         val id = ids[sfx] ?: return
+        if (id !in ready) {
+            pending = Pending(id, volume, rate)
+            return
+        }
+        playReady(p, id, volume, rate)
+    }
+
+    private fun playReady(p: SoundPool, id: Int, volume: Float, rate: Float) {
         val stream = p.play(id, volume, volume, 1, 0, rate)
         if (stream != 0) {
             if (streams.size == 6) p.stop(streams.removeAt(0))
@@ -155,8 +183,17 @@ object Sounds {
 
     /** Stop only this app's effects when navigating away or leaving the app. */
     fun stop() {
+        pending = null
         streams.forEach { pool?.stop(it) }
         streams.clear()
         lastWheelTick = null
+    }
+
+    internal fun release() {
+        stop()
+        pool?.release()
+        pool = null
+        ids.clear()
+        ready.clear()
     }
 }
