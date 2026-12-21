@@ -202,6 +202,8 @@ class SeasonalTest {
         assertEquals(24, Questions.seasonal.size)
         assertEquals(564, Questions.all.size)
         assertEquals(588, Questions.pool.size)
+        assertEquals(588, Questions.pool.map { it.scene }.distinct().size)
+        assertEquals("20億円の貿易赤字（50−70＝−20）", Questions.byId("econ4")!!.applicationAnswer)
         Questions.seasonal.forEach { q ->
             assertEquals("q=${q.id}", 4, q.choices.size)
             assertTrue("q=${q.id}", q.answerIndex in q.choices.indices)
@@ -444,15 +446,18 @@ class LocalDayTest {
 class QuestionsTest {
     @Test fun recapPrioritizesMistakesAndNeverTeachesSkippedItemsAsCompleted() {
         val set = Questions.pool.take(5)
-        assertEquals(listOf(set[1], set[3]), learningRecap(set, "10-00".toCharArray()))
-        assertEquals(listOf(set[2]), learningRecap(set, "--11-".toCharArray()))
+        assertEquals(listOf(set[1], set[3], set[4], set[0]), learningRecap(set, "10-00".toCharArray()))
+        assertEquals(listOf(set[2], set[3]), learningRecap(set, "--11-".toCharArray()))
         assertTrue(learningRecap(set, "-----".toCharArray()).isEmpty())
         assertEquals("申し上げる", Questions.byId("keigo3")!!.answerText)
     }
 
     @Test fun choicesAndExplanationsCoverTheEntirePool() {
         assertEquals(588, Questions.pool.size)
+        assertEquals(588, Questions.pool.map { it.scene }.distinct().size)
+        assertEquals("20億円の貿易赤字（50−70＝−20）", Questions.byId("econ4")!!.applicationAnswer)
         Questions.pool.forEach { q ->
+            assertTrue(q.id, q.scene.endsWith("？") && q.applicationAnswer.isNotBlank())
             assertTrue(q.id, q.explanation.isNotBlank() && q.answerText.isNotBlank() && q.scene.isNotBlank())
             if (q.type == QType.QUIZ) {
                 assertEquals(q.id, 4, q.choices.map { it.trim() }.distinct().size)

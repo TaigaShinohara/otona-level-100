@@ -93,7 +93,37 @@ class UiVerificationTest {
         click(a, "部長が申されました")
         click(a, "結果を見る")
         assertTrue(texts(a).contains("今日のおさらい"))
-        assertTrue(texts(a).contains(Questions.byId("keigo1")!!.explanation))
+        fun visible(text: String) = allViews(a.window.decorView).filterIsInstance<TextView>()
+            .any { it.text == text && it.isShown }
+        val first = Questions.byId("keigo1")!!
+        assertTrue(visible(first.scene))
+        assertFalse(visible(first.explanation))
+        val xp = store.xp
+        click(a, "思い出してから答えを見る")
+        assertTrue(visible(first.explanation))
+        click(a, "次の場面へ")
+        assertFalse(visible(first.explanation))
+        click(a, "思い出してから答えを見る")
+        val trade = Questions.byId("econ4")!!
+        assertTrue(visible(trade.applicationAnswer))
+        assertFalse(visible(trade.explanation))
+        click(a, "元の問題と比べる")
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(allViews(dialog.window!!.decorView).filterIsInstance<TextView>().any { it.text == trade.explanation })
+        pressInNotice("場面に戻る")
+        assertTrue(visible(trade.applicationAnswer))
+        click(a, "学習を終える")
+        click(a, "使った場面を探す")
+        pressInNotice("経済・ニュース　1問")
+        pressInNotice(Questions.byId("econ4")!!.scene)
+        settle(a)
+        assertTrue(visible(Questions.byId("econ4")!!.scene))
+        click(a, "実生活で使えたと記録")
+        assertTrue("econ4" in ProgressStore(a).usedIds())
+        assertEquals(1, store.usedIds().size)
+        click(a, "使えた記録を取り消す")
+        assertTrue(store.usedIds().isEmpty())
+        assertEquals(xp, store.xp)
     }
 
     private fun launch(): MainActivity {
