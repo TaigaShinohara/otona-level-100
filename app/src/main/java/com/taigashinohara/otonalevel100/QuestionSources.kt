@@ -5,6 +5,19 @@ data class QuestionReference(val title: String, val url: String, val isSource: B
 object QuestionSources {
     /** Documents checked against a question, or named explicitly in its original source field. */
     private val direct = mapOf(
+        "health17" to "https://www.mhlw.go.jp/kokoro/parent/consultation/window/window_01.html",
+        "safety16" to "https://www.gov-online.go.jp/tokusyu/bousai/preparation.html",
+        "sci17" to "https://www.jma.go.jp/jma/press/2604/30a/happyo_kijun_20260430_2.pdf",
+        "sign16" to "https://www.npa.go.jp/bureau/traffic/insyu/info.html",
+        "sign51" to "https://www.cgr.mlit.go.jp/okakoku/faq/road_detail_id_3.html",
+        "society31" to "https://www.mofa.go.jp/Mofaj/toko/passport/pass_4.html",
+        "society12" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shohi/6102.htm",
+        "society20" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1155.htm",
+        "society24" to "https://www.nenkin.go.jp/service/jukyu/seido/roureinenkin/kuriage-kurisage/20140421-01.html",
+        "health12" to "https://www.mhlw.go.jp/stf/newpage_38541.html",
+        "biz17" to "https://www.jftc.go.jp/toriteki/toriteki_qa.html",
+        "shinkoku2" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1120.htm",
+        "shinkoku3" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1900.htm",
         "society8" to "https://www.nenkin.go.jp/service/kounen/hokenryo/nofu/20121026.html",
         "society9" to "https://www.hellowork.mhlw.go.jp/insurance/insurance_guide.html",
         "kanji52" to "https://kotobank.jp/word/%E6%83%9C%E6%95%97-547386",
@@ -78,6 +91,7 @@ object QuestionSources {
 
     /** A topic or agency link helps readers find the source without claiming item-level verification. */
     private val referenceSites = mapOf(
+        "東京電力パワーグリッド" to "https://pgservice1.tepco.co.jp/2024/06/04/earth-leakage-breaker/",
         "常用漢字表" to "https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kijun/naikaku/kanji/joyokanjisakuin/index.html",
         "常用漢字表・辞書類" to "https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kijun/naikaku/kanji/joyokanjisakuin/index.html",
         "警察庁" to "https://www.npa.go.jp/bureau/traffic/koutsuuannzennjyouhou.html",
