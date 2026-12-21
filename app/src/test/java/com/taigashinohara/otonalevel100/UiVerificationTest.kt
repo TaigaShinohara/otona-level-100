@@ -51,6 +51,51 @@ class UiVerificationTest {
 
     private val tabLabels = setOf("ホーム", "復習", "カテゴリ")
 
+    @Test fun shelfMapsEveryBottleEvenWhenHeightConstrained() {
+        val a = launch()
+        val shelf = allViews(a.window.decorView).filterIsInstance<BottleShelf>().single()
+        for (height in listOf(100, 320)) {
+            shelf.maxHeight = height
+            shelf.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            shelf.layout(0, 0, 600, shelf.measuredHeight)
+            repeat(18) { i ->
+                val x = 300f + (i % 9 - 4) * 390f / 9 * shelf.unit
+                val y = (53 + i / 9 * 106) * shelf.unit
+                assertEquals(i, shelf.genreAt(x, y))
+            }
+        }
+    }
+
+    @Test fun thirdScheduledSuccessCelebratesGraduationImmediately() {
+        val a = launch()
+        val store = ProgressStore(a)
+        store.saveState("econ4", ReviewLogic.State(2, ProgressStore.today(), 2))
+        click(a, "復習")
+        click(a, "1問を復習する")
+        click(a, "貿易黒字")
+        assertTrue(texts(a).any { it.contains("この問題は卒業") })
+        assertTrue(ReviewLogic.isGraduated(store.stateFor("econ4")!!))
+    }
+
+    @Test fun dueReviewShowsGraduationAndRemembersMiss() {
+        val a = launch()
+        val store = ProgressStore(a)
+        val today = ProgressStore.today()
+        store.saveState("econ4", ReviewLogic.State(1, today - 1, 0))
+        store.saveState("keigo1", ReviewLogic.State(2, today, 2))
+        click(a, "復習")
+        assertTrue(texts(a).any { it.contains("卒業できる問題が1問") })
+        click(a, "2問を復習する")
+        click(a, "貿易黒字")
+        assertTrue(texts(a).any { it.contains("今度は思い出せたね") })
+        click(a, "次へ")
+        click(a, "部長が申されました")
+        click(a, "結果を見る")
+        assertTrue(texts(a).contains("今日のおさらい"))
+        assertTrue(texts(a).contains(Questions.byId("keigo1")!!.explanation))
+    }
+
     private fun launch(): MainActivity {
         Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver,
             Settings.Global.ANIMATOR_DURATION_SCALE, 0f)

@@ -93,6 +93,41 @@ internal class TonicScene(
 internal class BottleShelf(
     context: Context, private val rates: List<Float>, private val words: android.graphics.Typeface, private val dark: Boolean,
 ) : ArtStage(context, 212f, grain = 0f) {
+    var onGenre: (Int) -> Unit = {}
+    private var selection: Int? = null
+
+    init {
+        isClickable = true
+        // The parent opens the accessible full-name list via the category screen.
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    internal fun genreAt(px: Float, py: Float): Int? {
+        if (unit <= 0f) return null
+        val x = (px - (width - 390f * unit) / 2f) / unit
+        val y = (py - topInset) / unit
+        if (x < 0 || x >= 390 || y < 0 || y >= 212) return null
+        val columns = (rates.size + 1) / 2
+        return ((y / 106).toInt() * columns + (x * columns / 390).toInt()).takeIf { it in rates.indices }
+    }
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> selection = genreAt(event.x, event.y)
+            android.view.MotionEvent.ACTION_CANCEL -> selection = null
+            android.view.MotionEvent.ACTION_UP -> if (selection != genreAt(event.x, event.y)) selection = null
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        val index = selection ?: return super.performClick()
+        selection = null
+        super.performClick()
+        onGenre(index)
+        return true
+    }
+
     override fun Pen.paint(x: Float, y: Float, w: Float, bottom: Float) {
         val line = hex("#143F45"); val board = if (dark) hex("#2B5F63") else line
         val perRow = (rates.size + 1) / 2
@@ -195,7 +230,12 @@ internal class WheelScene(
     init { refresh() }
 
     private fun refresh() {
-        nameText.text = names[selected].replace("・", "・\u200B")
+        val name = names[selected]
+        nameText.text = if (name.length <= 6) name else {
+            val split = name.indices.filter { name[it] == '・' }.minByOrNull { kotlin.math.abs(it * 2 - name.length) }
+            if (split == null) name else name.replaceRange(split, split + 1, "\n")
+        }
+        nameText.contentDescription = name
         countText.text = "${solved[selected]}/${totals[selected]}"
         unitText.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         gondolas.forEachIndexed { i, g -> g.isSelected = i == selected; g.invalidate() }

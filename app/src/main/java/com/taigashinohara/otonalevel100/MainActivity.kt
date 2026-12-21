@@ -485,6 +485,16 @@ class MainActivity : ComponentActivity() {
     private fun owlForm(level: Int) = OwlForm(OwlGrowth.stageForLevel(level), store.evolutionPath, level)
 
     // ---------- Home (G): the tonic fills up towards the next level ----------
+    // Preview and launch use the same draw until the learning state changes.
+    private fun dailySet(today: Long, states: Map<String, ReviewLogic.State>,
+                         reviews: SessionDesign.ReviewQueue, size: Int): List<Question> {
+        val returning = store.lastDailyDay >= 0 && today - store.lastDailyDay >= 2
+        val seasonal = Seasonal.activeOn(LocalDate.ofEpochDay(today))?.first?.questionIds
+            .orEmpty().mapNotNull(Questions::byId)
+        return SessionDesign.pickDaily(Questions.all, states, reviews, seasonal, size,
+            currentLevel(), store.sessionsDone, returning, Random(today * 31 + store.sessionsDone))
+    }
+
     private fun showHome() {
         enter(World.TONIC)
         val xp = store.xp
@@ -502,8 +512,13 @@ class MainActivity : ComponentActivity() {
         val actions = column(side = 0)
         val main = column(top = 14, bottom = 12)
         main.addView(heading(LevelSystem.titleForLevel(level)))
-        main.addView(label(if (level >= LevelSystem.MAX_LEVEL) "オトナの達人に到達！"
-            else "あと約 ${approxQuestionsLeft(xp)} 問で Lv. ${level + 1}", sizeBody, look.sub))
+        val states = store.allStates()
+        if (saved == null || saved.counted) {
+            val first = dailySet(today, states, reviewQueue(today, states), 5).first()
+            main.addView(label("5問コースは「${first.category}」から", sizeBody, look.text))
+        } else {
+            main.addView(label("途中から、ひとつずつ思い出そう", sizeBody, look.sub))
+        }
         // A word only when it helps: the first days, and after a break (v0.18.0).
         val gapDays = if (store.lastDailyDay >= 0) today - store.lastDailyDay else 0L
         val greeting = when {
@@ -534,7 +549,6 @@ class MainActivity : ComponentActivity() {
         val rest = column(bottom = 20)
         if (greeting != null) rest.addView(label(greeting, sizeSmall, look.sub))
 
-        val states = store.allStates()
         val rates = Questions.categories.map { cat ->
             val qs = Questions.all.filter { it.category == cat }
             if (qs.isEmpty()) 0f else qs.count { q -> states[q.id]?.let(ReviewLogic::isGraduated) == true } / qs.size.toFloat()
@@ -547,9 +561,14 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { pulse(); showScreen(2) }
         }
         shelf.addView(BottleShelf(this, rates, type.words(World.TONIC), dark).apply {
+            onGenre = { index ->
+                pickedGenre = index
+                pulse()
+                showScreen(2)
+            }
             maxHeight = dp((resources.configuration.screenHeightDp - 540).coerceIn(96, 212))
         }, matchWrap())
-        shelf.addView(caption("進み具合をカテゴリで見る").apply {
+        shelf.addView(caption("瓶をタップしてジャンルを選ぶ").apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, matchWrap(6))
         rest.addView(shelf, matchWrap(8))
@@ -850,7 +869,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sessionName(mode: Int, genre: String?, size: Int) = when (mode) {
-        1 -> "苦手練習"
+        1 -> "くり返し練習"
         2 -> "復習"
         3 -> genre ?: "ジャンル練習"
         else -> "今日の${size}問"
@@ -931,7 +950,7 @@ class MainActivity : ComponentActivity() {
         val reviews = reviewQueue(today, states)
         val picked = when (mode) {
             1 -> Questions.pool.filter { q -> states[q.id]?.let(ReviewLogic::isWeak) == true }
-                .shuffled().take(size)
+                .shuffled().sortedBy { states.getValue(it.id).streak }.take(size)
             2 -> reviews.questions.take(size)
             3 -> {
                 val questions = Questions.all.filter { it.category == category }
@@ -946,13 +965,7 @@ class MainActivity : ComponentActivity() {
                 }
                 (due + practice).take(size)
             }
-            else -> {
-                val returning = store.lastDailyDay >= 0 && today - store.lastDailyDay >= 2
-                val seasonal = Seasonal.activeOn(LocalDate.ofEpochDay(today))?.first?.questionIds
-                    .orEmpty().mapNotNull(Questions::byId)
-                SessionDesign.pickDaily(Questions.all, states, reviews, seasonal, size,
-                    currentLevel(), store.sessionsDone, returning)
-            }
+            else -> dailySet(today, states, reviews, size)
         }
         if (picked.isEmpty()) { showScreen(if (mode == 3) 2 else 1); return }
         sItems = buildItems(picked)
@@ -1071,7 +1084,7 @@ class MainActivity : ComponentActivity() {
             // The old choice offset can land midway through a long answer.
             // Wait for the first visible layout of the initially hidden feedback.
             feedback.doOnLayout {
-                if (scrollY > it.top || it.top + feedback.getChildAt(0).bottom > scrollY + height) {
+                if (scrollY > it.top || it.bottom > scrollY + height) {
                     scrollTo(0, it.top)
                 }
             }
@@ -1258,9 +1271,9 @@ class MainActivity : ComponentActivity() {
         sChosen = chosen
         val xpBefore = store.xp
         val levelBefore = currentLevel(xpBefore)
-        applyAnswer(item.q, chosen == item.answerIndex)
+        val message = applyAnswer(item.q, chosen == item.answerIndex)
         persistSession()
-        renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, buttons = buttons, miniBar = miniBar)
+        renderAnswered(item, feedback, nextBtn, null, message = message, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, buttons = buttons, miniBar = miniBar)
     }
 
     private fun onCardJudged(item: SItem, remembered: Boolean, feedback: AnswerFeedback, nextBtn: Button, miniBar: LevelBar) {
@@ -1270,15 +1283,15 @@ class MainActivity : ComponentActivity() {
         sChosen = if (remembered) 1 else 0
         val xpBefore = store.xp
         val levelBefore = currentLevel(xpBefore)
-        applyAnswer(item.q, remembered)
+        val message = applyAnswer(item.q, remembered)
         persistSession()
-        renderAnswered(item, feedback, nextBtn, null, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, miniBar = miniBar)
+        renderAnswered(item, feedback, nextBtn, null, message = message, animateBar = true, xpBefore = xpBefore, levelBefore = levelBefore, miniBar = miniBar)
     }
 
     private fun renderAnswered(
         item: SItem, feedback: AnswerFeedback, nextBtn: Button, scrollCol: LinearLayout?,
         animateBar: Boolean, xpBefore: Int = store.xp, levelBefore: Int = currentLevel(xpBefore),
-        buttons: List<Button>? = null, miniBar: LevelBar? = null,
+        buttons: List<Button>? = null, miniBar: LevelBar? = null, message: String? = null,
     ) {
         val q = item.q
         val levelNow = currentLevel()
@@ -1322,7 +1335,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         showFeedback(item, correct, feedback, store.xp - xpBefore,
-            levelNow.takeIf { it > levelBefore }, animateBar)
+            levelNow.takeIf { it > levelBefore }, animateBar, message)
         nextBtn.text = advanceLabel()
         asPrimary(nextBtn)
         if (animateBar && !nextBtn.isInTouchMode) {
@@ -1338,11 +1351,13 @@ class MainActivity : ComponentActivity() {
             .start()
     }
 
-    private fun applyAnswer(q: Question, correct: Boolean) {
+    /** Only a fresh answer can earn a message. Restoring the page never repeats it. */
+    private fun applyAnswer(q: Question, correct: Boolean): String? {
         val today = ProgressStore.today()
         val before = store.stateFor(q.id)
         val isReview = before != null && before.box > 0
         val isConfirmation = store.isConfirm(q.id)
+        var message: String? = null
         val spotDue = before != null && ReviewLogic.isSpotCheckDue(before, today)
         val optionalSpotCheck = spotDue && !isConfirmation && store.lastSpotCheckDay != today &&
             reviewQueue(today, store.allStates()).spotCheck?.id == q.id
@@ -1363,7 +1378,11 @@ class MainActivity : ComponentActivity() {
             store.saveState(q.id, ReviewLogic.onSpotCheckMiss(before, today))
             store.setConfirm(q.id, true)
         } else if (!practiceMissOfGraduated && (!correct || dueOrNew)) {
-            store.saveState(q.id, ReviewLogic.onAnswer(before ?: ReviewLogic.initial(today), correct, today))
+            val after = ReviewLogic.onAnswer(before ?: ReviewLogic.initial(today), correct, today)
+            store.saveState(q.id, after)
+            if (correct && before != null && !ReviewLogic.isGraduated(before) && ReviewLogic.isGraduated(after)) {
+                message = "フクロウ「この問題は卒業だね！」"
+            }
             if (correct && isConfirmation) store.setConfirm(q.id, false)
         }
         store.totalAnswered += 1
@@ -1385,17 +1404,23 @@ class MainActivity : ComponentActivity() {
         } else {
             sStreak = 0
         }
+        if (correct && (isConfirmation || (isReview && before.streak == 0))) {
+            return "フクロウ「今度は思い出せたね！」"
+        }
+        return message
     }
 
     private fun showFeedback(
         item: SItem, correct: Boolean, feedback: AnswerFeedback, xpGain: Int,
-        newLevel: Int?, animate: Boolean,
+        newLevel: Int?, animate: Boolean, message: String?,
     ) {
         val q = item.q
         feedback.removeAllViews()
         feedback.visibility = View.VISIBLE
         feedback.setPadding(0, dp(8), 0, 0)
         val headline = when {
+            message != null -> message +
+                (newLevel?.let { "\nLv. $it にアップ！" } ?: "")
             newLevel != null -> if (q.type == QType.CARD) "思い出せた！ Lv. $newLevel にアップ！"
                 else "正解！ Lv. $newLevel にアップ！"
             q.type == QType.CARD -> if (correct) Praise.forCard(store.totalAnswered) else null
@@ -1408,10 +1433,7 @@ class MainActivity : ComponentActivity() {
             feedback.addView(xpLabel, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val explanation = label(q.explanation, sizeBody, look.text, bodyLeading = true).apply {
-            maxLines = if (resources.configuration.fontScale >= 1.3f || look.world == World.FORTUNE || resources.configuration.screenHeightDp < 700) 3 else 5
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
+        val explanation = label(q.explanation, sizeBody, look.text, bodyLeading = true)
         feedback.addView(explanation)
         if (animate && !reduceMotion()) explanation.arrive(4f)
         feedback.details.visibility = View.VISIBLE
@@ -1528,7 +1550,19 @@ class MainActivity : ComponentActivity() {
             main.addView(label("Lv. $newLevel 到達！ 大きな節目！", sizeBody, look.accent))
         val afterGrads = currentGradsSnapshot()
         val rest = column(top = 14, bottom = 20)
-        if (attempted > 0) rest.addView(label(Praise.resultLine(sCorrect, attempted, skipped), sizeBody, look.accent))
+        val recap = learningRecap(sItems.map { it.q }, sResults)
+        if (recap.isNotEmpty()) {
+            rest.addView(heading("今日のおさらい", look.accent))
+            recap.forEach { q ->
+                if (q.figure.isNotEmpty()) {
+                    rest.addView(SignView(this, q.figure), LinearLayout.LayoutParams(dp(80), dp(80)))
+                }
+                rest.addView(label(q.prompt, sizeSmall, look.sub), matchWrap(10))
+                rest.addView(label(q.answerText, sizeBody, look.accent))
+                rest.addView(label(q.explanation, sizeBody, look.text, bodyLeading = true))
+            }
+            if ('0' in sResults) rest.addView(label("フクロウ「次に出たら思い出してみよう」", sizeSmall, look.sub), matchWrap(8))
+        }
         // 応援の一言は、言葉ができたときだけ出す。「考え中」は出さない。
         // できなければ、上の褒め言葉だけが残る。
         if (attempted > 0 && skipped == 0) {
@@ -1582,7 +1616,7 @@ class MainActivity : ComponentActivity() {
         if (OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel))
             owlTexts.addView(label("新しい飾りがついた！", sizeSmall, look.accent))
         owlRow.addView(owlTexts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        main.addView(owlRow, matchWrap(10))
+        if (branchReady) main.addView(owlRow, matchWrap(10)) else rest.addView(owlRow, matchWrap(10))
         if (branchReady) {
             main.addView(heading("どっちに育てる？"), matchWrap(8))
             main.addView(evolutionOptions(form) { showResult() }, matchWrap(6))
@@ -1603,7 +1637,7 @@ class MainActivity : ComponentActivity() {
 
         rest.addView(label(
             if (attempted == 0) Praise.resultLine(0, 0) else when (sMode) {
-                1 -> "苦手の復習、おつかれさま"
+                1 -> "練習、おつかれさま"
                 2 -> "今日の復習、おつかれさま"
                 3 -> "ジャンルの挑戦、おつかれさま"
                 else -> "今日の分は完了。よくできました"
@@ -1611,7 +1645,7 @@ class MainActivity : ComponentActivity() {
 
         val page = HeroPage(this, hero, main, rest).apply {
             minHero = 0.18f
-            maxHero = if (branchReady || largeText) 0.23f else 0.34f
+            maxHero = if (branchReady || largeText) 0.23f else 0.28f
         }
         val finish = when {
             branchReady && attempted > 0 -> secondaryButton("あとで選ぶ") { showScreen(0) }
@@ -1716,7 +1750,7 @@ class MainActivity : ComponentActivity() {
         val saved = store.loadSession()?.takeIf { !it.counted && it.index < it.items.size }
         if (due.isEmpty()) {
             val status = when {
-                weak.isNotEmpty() -> "苦手な問題を練習できます"
+                weak.isNotEmpty() -> "もう一度、思い出してみる？"
                 saved != null -> "途中のセットがあります"
                 states.isEmpty() -> "まずは気軽にひとセット"
                 else -> "今日の復習はありません"
@@ -1727,6 +1761,12 @@ class MainActivity : ComponentActivity() {
         }
         if (due.isNotEmpty()) {
             val count = minOf(due.size, 5)
+            val near = due.take(count).count { q ->
+                val state = states.getValue(q.id)
+                !ReviewLogic.isGraduated(state) && ReviewLogic.isGraduated(ReviewLogic.onAnswer(state, true, today))
+            }
+            main.addView(label(if (near > 0) "今回の正解で卒業できる問題が${near}問"
+                else "フクロウ「前の問題、覚えてるかな？」", sizeBody, look.text))
             actions.addView(primaryButton(if (due.size > count) "まず${count}問を復習する" else "${count}問を復習する") { requestSession(2) })
         } else if (weak.isEmpty()) {
             if (saved != null) {
@@ -1737,19 +1777,22 @@ class MainActivity : ComponentActivity() {
                 })
             }
         } else {
-            actions.addView(primaryButton("苦手を集中練習（${minOf(weak.size, 5)}問）") { requestSession(1) })
+            actions.addView(primaryButton("もう一度練習（${minOf(weak.size, 5)}問）") { requestSession(1) })
         }
         if (reviews.spotCheck != null) main.addView(label("覚えた問題が、今日は1問だけ戻っています", sizeSmall, look.sub), matchWrap(6))
         val rest = column(top = 4, bottom = 20)
         val help = "間違えた問題は翌日以降に出ます。3回続けて正解すると卒業です。"
         if (weak.isNotEmpty()) {
             if (due.isNotEmpty()) {
-                actions.addView(secondaryButton("苦手を集中練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, 0, matchWrap().apply { bottomMargin = dp(6) })
+                actions.addView(secondaryButton("もう一度練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, 0, matchWrap().apply { bottomMargin = dp(6) })
             }
-            rest.addView(heading(if (weak.size <= 3) "苦手な問題" else "苦手な問題から3問（全${weak.size}問）"), matchWrap(14))
-            weak.take(3).forEach { q ->
+            rest.addView(heading(if (weak.size <= 3) "練習できる問題" else "練習の例（全${weak.size}問）"), matchWrap(14))
+            weak.sortedBy { states.getValue(it.id).streak }.take(3).forEach { q ->
                 rest.addView(label("・${q.prompt}", sizeSmall, look.sub), matchWrap(6))
             }
+        }
+        if (weak.isNotEmpty()) {
+            rest.addView(label("予定日より前の正解は、卒業までの回数に含みません。", sizeSmall, look.sub), matchWrap(10))
         }
         rest.addView(label(help, if (weak.isEmpty()) sizeBody else sizeSmall, look.sub, bodyLeading = true),
             matchWrap(if (weak.isEmpty()) 4 else 16))

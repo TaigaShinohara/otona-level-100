@@ -442,6 +442,27 @@ class LocalDayTest {
 }
 
 class QuestionsTest {
+    @Test fun recapPrioritizesMistakesAndNeverTeachesSkippedItemsAsCompleted() {
+        val set = Questions.pool.take(5)
+        assertEquals(listOf(set[1], set[3]), learningRecap(set, "10-00".toCharArray()))
+        assertEquals(listOf(set[2]), learningRecap(set, "--11-".toCharArray()))
+        assertTrue(learningRecap(set, "-----".toCharArray()).isEmpty())
+        assertEquals("申し上げる", Questions.byId("keigo3")!!.answerText)
+    }
+
+    @Test fun choicesAndExplanationsCoverTheEntirePool() {
+        assertEquals(588, Questions.pool.size)
+        Questions.pool.forEach { q ->
+            assertTrue(q.id, q.explanation.isNotBlank() && q.answerText.isNotBlank() && q.scene.isNotBlank())
+            if (q.type == QType.QUIZ) {
+                assertEquals(q.id, 4, q.choices.map { it.trim() }.distinct().size)
+                assertFalse(q.id, q.prompt.contains(q.answerText))
+            }
+        }
+        assertEquals("10年用のみ", Questions.byId("society31")!!.answerText)
+        assertEquals("20g", Questions.byId("health12")!!.answerText)
+    }
+
     @Test fun poolIdsAreUniqueAndByIdResolvesEveryQuestion() {
         val dup = Questions.pool.groupBy { it.id }.filterValues { it.size > 1 }.keys
         assertTrue("duplicate ids: $dup", dup.isEmpty())
