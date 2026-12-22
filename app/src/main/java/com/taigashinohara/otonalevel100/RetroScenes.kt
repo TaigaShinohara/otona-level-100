@@ -45,6 +45,16 @@ internal fun View.arrive(distanceDp: Float = 8f) {
     animate().translationY(0f).alpha(1f).setDuration(155).setInterpolator(DecelerateInterpolator()).start()
 }
 
+private fun Pen.tornSky(level: Int) {
+    if (level < Warden.FRACTURE.from) return
+    val light = if (level == LevelSystem.MAX_LEVEL) hex("#FFF1A8") else hex("#A4E5ED")
+    val tear = "M290 -5L324 36 299 49 365 105 321 46 346 37 321 -5Z"
+    path(tear, light, hex("#241C35"), 3f)
+    if (level >= Warden.DESPERATE.from)
+        path("M323 36L259 62 272 77 229 95 281 80 271 64Z", light, hex("#241C35"), 2f)
+    if (level == LevelSystem.MAX_LEVEL) glow(306f, 12f, 118f, light, 0.75f)
+}
+
 /** G — the tonic poster. The bottle fills up towards the next level. */
 internal class TonicScene(
     context: Context, private val form: OwlForm, private val progress: Int,
@@ -59,6 +69,7 @@ internal class TonicScene(
         rect(x, y, w, bottom - y, if (dark) hex("#1D5156") else hex("#8DB9A0"))
         rays(150f, 290f, 480f + w, 16, if (dark) hex("#28646A") else hex("#A9CBAE"))
         halftone(150f, 420f, 210f, line, 0.28f)
+        tornSky(form.level)
         owlJacket(form)
         // Pushed low enough that hat and crown stay clear of the level number.
         at(42f, 162f + 7f * nod, 1.1f) { owlHead(form, Costume.SALESMAN, look = 5f * nod) }
@@ -184,6 +195,7 @@ internal class FortuneScene(context: Context, private val form: OwlForm) : ArtSt
             path("M112 350l10 22M130 358l4 14", null, plum, 3f)
             c.restore()
         }
+        tornSky(form.level)
         curtain(true); curtain(false)
         for (i in 0 until 7) path("M${20 + i * 50} 20h50v26q-25 30-50 0z", if (i % 2 == 0) wine else wineDark, brass, 3f)
         c.restore()
@@ -207,7 +219,7 @@ internal class EyeMark(context: Context, private val look: Look) : ArtStage(cont
  * wheel until it hangs at the bottom. Lit gondolas are genres already tried.
  */
 internal class WheelScene(
-    context: Context, private val names: List<String>, private val solved: List<Int>, private val totals: List<Int>,
+    context: Context, private val names: List<String>, private val level: Int, private val solved: List<Int>, private val totals: List<Int>,
     lit: List<Boolean>, selected: Int, words: android.graphics.Typeface, numbers: android.graphics.Typeface,
     private val onPick: (Int) -> Unit,
 ) : ArtStage(context, 480f, grain = 0.4f) {
@@ -315,6 +327,7 @@ internal class WheelScene(
         rect(x, y, w, bottom - y, hex("#143438"))
         circle(318f, 62f, 44f, hex("#E9D98A"))
         circle(304f, 52f, 7f, hex("#CDBB6A")); circle(330f, 76f, 10f, hex("#CDBB6A"))
+        tornSky(level)
         path("M-400 100H0q90-22 200 0t190-8h400v20H390q-90 16-190 4T0 120h-400z", hex("#1F4A4C"))
         path("M195 244L96 520M195 244L294 520", null, ink, 12f, round = false)
         path("M126 440h138", null, ink, 7f, round = false)
@@ -339,7 +352,8 @@ internal class WheelScene(
             path("M272 410h94", null, dark, 9f)
             path("M289 396h62", null, hex("#B5462F"), 7f, round = false)
             for (ex in floatArrayOf(302f, 338f)) { circle(ex, 440f, 13f, lamp); circle(ex, 440f, 5f, dark) }
-            grin(294f, 346f, 458f, 34f, lamp, dark, 2.5f, 8)
+            if (level >= Warden.AFRAID.from) path("M296 470q24-16 48 0", null, lamp, 4f)
+            else grin(294f, 346f, 458f, 34f, lamp, dark, 2.5f, 8)
         }
         path("M-400 466H0q80-22 180-4t210-6h400v80H-400z", night)
     }
@@ -380,7 +394,7 @@ internal class WheelScene(
  * E — the gate. One tooth per question: gold for a right answer, ivory for a
  * miss, and a gap where a question was skipped. The gold arrives one by one.
  */
-internal class GateScene(context: Context, private val results: String) : ArtStage(context, 512f) {
+internal class GateScene(context: Context, private val results: String, private val level: Int) : ArtStage(context, 512f) {
     private var shown = results.length.toFloat()
 
     private var reveal: ValueAnimator? = null
@@ -428,7 +442,8 @@ internal class GateScene(context: Context, private val results: String) : ArtSta
             circle(38f, 352f, 22f, red); circle(352f, 352f, 22f, red)
             eye(120f, 282f, 62f, mustard, hex("#FFF8E2"), ink, 6f)
             eye(270f, 282f, 62f, mustard, hex("#FFF8E2"), ink, 6f)
-            path("M66 208q30-24 64-12M324 208q-30-24-64-12", null, ink, 10f)
+            if (level >= Warden.HOSTILE.from) path("M65 208L166 246M325 208L224 246", null, ink, 14f)
+            else path("M66 208q30-24 64-12M324 208q-30-24-64-12", null, ink, 10f)
             val mouth = "M32 372Q195 424 358 372Q372 528 195 532Q18 528 32 372z"
             path(mouth, ink)
             clip(mouth) {
@@ -450,6 +465,7 @@ internal class GateScene(context: Context, private val results: String) : ArtSta
             }
             path(mouth, null, red, 12f); path(mouth, null, ink, 3f)
             path("M195 300q27 14 23 44l-23 34-23-34q-4-30 23-44z", mustard, ink, 6f)
+            tornSky(level)
             rect(75f, 18f, 240f, 134f, ink, 22f)
             rect(91f, 34f, 208f, 102f, red, 12f)
             val bulbs = (0 until 8).flatMap { listOf(96f + it * 28.3f to 26f, 96f + it * 28.3f to 144f) } +
@@ -466,7 +482,7 @@ internal class GateScene(context: Context, private val results: String) : ArtSta
 
 /**
  * The strip above a question. The eyes drop to the answer once it is given;
- * the toothy smile appears only for a right one.
+ * the toothy smile appears when the warden wins.
  */
 internal class WatcherStrip(
     context: Context, private val world: World, private val form: OwlForm, private val dark: Boolean,
@@ -476,7 +492,7 @@ internal class WatcherStrip(
     private var smile = 0f
 
     fun react(correct: Boolean, animate: Boolean) {
-        val goal = if (correct) 1f else 0f
+        val goal = if (correct) 0f else 1f
         if (!animate || context.motionOff()) { look = 7f; smile = goal; invalidate(); return }
         ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 240L; interpolator = DecelerateInterpolator()
@@ -626,7 +642,9 @@ internal class PeekingOwl(context: Context, private val world: World, private va
         val seer = world == World.FORTUNE
         at(if (seer) 143f else 135f, if (seer) 45f else 32f, if (seer) 0.52f else 0.6f) {
             if (world == World.WHEEL) {
-                val night = hex("#08181A"); val rim = hex("#2C4F4F"); val lamp = hex("#FFE9A0")
+                val night = hex("#08181A")
+                val rim = hex("#2C4F4F")
+                val lamp = hex("#FFE9A0")
                 path("M30 62Q18 26 14 4q34 8 54 22 32-9 64 0Q152 12 186 4q-4 22-16 58 16 26 16 56 0 70-86 70T14 118q0-30 16-56z", night, rim, 5f)
                 path("M58 22 70-44h72l2 66z", night, rim, 5f)
                 path("M36 22q66-20 132 0 4 12-8 12-58-16-116 0-12 0-8-12z", night, rim, 5f)

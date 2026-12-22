@@ -51,6 +51,41 @@ class UiVerificationTest {
 
     private val tabLabels = setOf("ホーム", "復習", "カテゴリ")
 
+    @Test fun defeatingTheWardenSurvivesRestartAndChangesService() {
+        val a = launchWithQuestion("keigo1", LevelSystem.totalXpToMax() - 10, 99, 99)
+        val q = requireNotNull(Questions.byId("keigo1"))
+        click(a, q.choices[q.answerIndex])
+        assertTrue(texts(a).contains(Warden.VERDICT))
+        assertTrue(texts(a).any { Warden.SURRENDER in it })
+        val b = launch()
+        click(b, "結果を見る")
+        assertTrue(texts(b).any { "二度とお越しに" in it })
+        capture(b, "warden-defeat")
+        click(b, "大人としてホームへ")
+        assertTrue(texts(b).any { Warden.DEFEATED.home in it })
+        capture(b, "warden-free")
+        click(b, "夢の遊園地の掟")
+        val rules = ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(allViews(rules.window!!.decorView).filterIsInstance<TextView>().any { Warden.SURRENDER in it.text })
+        pressInNotice("閉じる")
+        click(b, "復習")
+        assertTrue(texts(b).any { Warden.DEFEATED.review in it })
+        click(b, "カテゴリ")
+        assertTrue(texts(b).any { Warden.DEFEATED.wheel in it })
+        capture(b, "warden-wheel")
+    }
+
+    @Test fun adultMissCannotRevokeStatusOrReplayEnding() {
+        val a = launchWithQuestion("keigo1", floor = 100, startLevel = 100)
+        val q = requireNotNull(Questions.byId("keigo1"))
+        click(a, q.choices[(q.answerIndex + 1) % q.choices.size])
+        assertTrue(texts(a).any { Warden.DEFEATED.wrong in it })
+        click(a, "結果を見る")
+        assertTrue(texts(a).contains(Warden.DEFEATED.title))
+        assertFalse(texts(a).contains(Warden.VERDICT))
+        assertEquals(100, ProgressStore(a).levelFloor)
+    }
+
     @Test fun shelfMapsEveryBottleEvenWhenHeightConstrained() {
         val a = launch()
         val shelf = allViews(a.window.decorView).filterIsInstance<BottleShelf>().single()
@@ -88,7 +123,7 @@ class UiVerificationTest {
         assertTrue(texts(a).any { it.contains("卒業できる問題が1問") })
         click(a, "2問を復習する")
         click(a, "貿易黒字")
-        assertTrue(texts(a).any { it.contains("今度は思い出せたね") })
+        assertTrue(texts(a).any { it.contains("今度は思い出せた") })
         click(a, "次へ")
         click(a, "部長が申されました")
         click(a, "結果を見る")
@@ -249,18 +284,18 @@ class UiVerificationTest {
     fun aiDiagnosticsScreenOpensFromHomeChip() {
         val first = launch()
         assertFalse("cheer-on first launch must not offer the AI screen (texts=${texts(first)})",
-            texts(first).any { it.contains("端末AI") || it.contains("応援の一言について") })
+            texts(first).any { it.contains("端末AI") || it.contains("管理人の独り言について") })
         ProgressStore(first).sessionsDone = 1
         first.finish()
         val activity = launch()
         val chip = allViews(activity.window.decorView).filterIsInstance<TextView>()
-            .firstOrNull { it.text.toString() == "応援の一言について" }
+            .firstOrNull { it.text.toString() == "管理人の独り言について" }
         assertTrue("AI chip not found after one session (texts=${texts(activity)})", chip != null)
         chip!!.performClick()
         settle(activity)
         // Robolectric には AICore が無い。落ちずに、平易な状態表示になること。
         // 例外のクラス名は画面に出さない。
-        assertNoCollapse(activity, "応援の一言", "状態：")
+        assertNoCollapse(activity, "管理人の独り言", "状態：")
         assertTrue("verify button missing (texts=${texts(activity)})",
             texts(activity).any { it == "試しに一言出してみる" })
         assertFalse(texts(activity).any { it.contains("Exception") || it.contains("MlKit") || it.contains("考え中") })
@@ -586,6 +621,10 @@ class UiVerificationTest {
     fun home_firstScreen_renders() {
         val a = launch()
         assertNoCollapse(a, "今日の5問", "今日の5問をはじめる")
+        assertTrue(texts(a).contains(Warden.WELCOME))
+        click(a, "夢の遊園地の掟")
+        pressInNotice("閉じる")
+        settle(a)
         capture(a, "home")
     }
 

@@ -83,7 +83,8 @@ private fun Pen.turban(ink: OwlInk, form: OwlForm) {
  * The owl's head in a 200 x 190 box. [look] lowers the pupils towards the
  * answers, [grin] fades the toothy smile in and [calm] the closed one.
  */
-internal fun Pen.owlHead(form: OwlForm, costume: Costume, look: Float = 0f, grin: Float = 1f, calm: Float = 0f) {
+internal fun Pen.owlHead(form: OwlForm, costume: Costume, look: Float = 0f,
+                         grin: Float = if (form.level >= Warden.AFRAID.from) 0f else 1f, calm: Float = 1f - grin) {
     val ink = if (costume == Costume.SALESMAN) SALES_INK else SEER_INK
     fun dress() { if (costume == Costume.SALESMAN) topHat(ink, form) else turban(ink, form) }
 
@@ -97,7 +98,7 @@ internal fun Pen.owlHead(form: OwlForm, costume: Costume, look: Float = 0f, grin
         eye(66f, 82f, 25f, ink.ring, ink.white, ink.line, 3f, look * 0.6f)
         eye(134f, 82f, 25f, ink.ring, ink.white, ink.line, 3f, look * 0.6f)
         grin(58f, 142f, 136f, 58f, ink.tooth, ink.line, 4f, 7, grin)
-        if (calm > 0f) path("M70 144q30 16 60 0", null, ink.line, 5f, calm)
+        if (calm > 0f) path(if (look > 0f) "M70 154q30-16 60 0" else "M70 144q30 16 60 0", null, ink.line, 5f, calm)
         dress()
         return
     }
@@ -119,14 +120,14 @@ internal fun Pen.owlHead(form: OwlForm, costume: Costume, look: Float = 0f, grin
     eye(64f, 80f, 36f, ink.ring, ink.white, ink.line, 4f, look)
     eye(136f, 80f, 36f, ink.ring, ink.white, ink.line, 4f, look)
     if (cute) path("M30 62l-14-8M28 76l-16-2M170 62l14-8M172 76l16-2", null, ink.line, 5f)
-    if (cool) {
+    if (cool || form.level >= Warden.HOSTILE.from) {
         path("M30 40L88 58M170 40L112 58", null, ink.line, 10f)
     } else {
         path("M40 34q16-14 34-4M160 34q-16-14-34-4", null, ink.line, 6f)
     }
     grin(40f, 160f, 126f, 84f, ink.tooth, ink.line, 4f, 9, grin)
     if (grin > 0f && form.stage >= 4) path("M109 149l12-1.600v15l-12 2z", GOLD, ink.line, 2.4f, grin)
-    if (calm > 0f) path("M56 136q44 26 88 0", null, ink.line, 5f, calm)
+    if (calm > 0f) path("M56 154q44-26 88 0", null, ink.line, 5f, calm)
     path("M100 88q15 8 13 24l-13 18-13-18q-2-16 13-24z", ink.beak, ink.line, 4f)
     if (form.stage == 1 && costume == Costume.SALESMAN) {
         // The chick still wears its eggshell.
