@@ -1,0 +1,123 @@
+package com.taigashinohara.otonalevel100
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+
+/**
+ * BGMを鳴らすかどうか。SEと同じく通常モードのときだけ。
+ * そのうえで、スマホがすでに音楽を流しているときは鳴らさない（聴いている音楽の上に重ねない）。
+ */
+object MusicPolicy {
+    fun allows(ringerMode: Int, otherMusicPlaying: Boolean): Boolean =
+        ringerMode == AudioManager.RINGER_MODE_NORMAL && !otherMusicPlaying
+
+    fun allowsMusic(context: Context): Boolean = try {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        audio != null && allows(audio.ringerMode, audio.isMusicActive)
+    } catch (e: Exception) {
+        false
+    }
+}
+
+/**
+ * 園のワルツ（docs/SOUND.md「BGM」）。アプリが前面にある間だけ64秒のループを流す。
+ * 音声フォーカスは取らない。開くたびに小さくフェードインし、離れたら止める。
+ */
+object Music {
+    /** 正解のチャイムがBGMより一段上に聞こえる音量。 */
+    const val VOLUME = 0.2f
+    private const val FADE_MS = 800L
+    private const val FADE_STEPS = 16
+
+    private var player: MediaPlayer? = null
+    private var prepared = false
+    private var wanted = false
+    private var fadeStep = 0
+    private val main = Handler(Looper.getMainLooper())
+    private val fadeIn = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            fadeStep++
+            val v = VOLUME * fadeStep / FADE_STEPS
+            p.setVolume(v, v)
+            if (fadeStep < FADE_STEPS) main.postDelayed(this, FADE_MS / FADE_STEPS)
+        }
+    }
+
+    /** アプリが前面に来たとき。鳴らせない状況なら何もしない。 */
+    fun start(context: Context) {
+        if (wanted) return
+        if (!MusicPolicy.allowsMusic(context)) return
+        wanted = true
+        val p = player ?: create(context.applicationContext) ?: run { wanted = false; return }
+        if (prepared) play(p)
+    }
+
+    /** アプリを離れたとき。位置は残し、次に開いたら続きから流す。 */
+    fun pause() {
+        wanted = false
+        main.removeCallbacks(fadeIn)
+        try {
+            player?.takeIf { prepared && it.isPlaying }?.pause()
+        } catch (e: Exception) {
+            // Best effort only.
+        }
+    }
+
+    fun release() {
+        pause()
+        player?.release()
+        player = null
+        prepared = false
+    }
+
+    private fun create(app: Context): MediaPlayer? = try {
+        val afd = app.resources.openRawResourceFd(R.raw.bgm_park_waltz)
+        MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+            )
+            afd.use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            isLooping = true
+            setVolume(0f, 0f)
+            setOnPreparedListener { mp ->
+                if (mp !== player) return@setOnPreparedListener
+                prepared = true
+                if (wanted) play(mp)
+            }
+            setOnErrorListener { mp, _, _ ->
+                if (mp === player) {
+                    main.removeCallbacks(fadeIn)
+                    player = null
+                    prepared = false
+                    wanted = false
+                }
+                mp.release()
+                true
+            }
+            player = this
+            prepareAsync()
+        }
+    } catch (e: Exception) {
+        player = null
+        prepared = false
+        null
+    }
+
+    private fun play(p: MediaPlayer) {
+        try {
+            main.removeCallbacks(fadeIn)
+            fadeStep = 0
+            p.setVolume(0f, 0f)
+            p.start()
+            main.post(fadeIn)
+        } catch (e: Exception) {
+            // Best effort only.
+        }
+    }
+}

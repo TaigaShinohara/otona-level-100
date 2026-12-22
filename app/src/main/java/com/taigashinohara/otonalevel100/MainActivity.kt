@@ -169,9 +169,20 @@ class MainActivity : ComponentActivity() {
         Sounds.stop()
     }
 
+    override fun onResume() {
+        super.onResume()
+        Music.start(this)
+    }
+
     override fun onPause() {
         stopFeedback()
+        Music.pause()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) Music.release()
+        super.onDestroy()
     }
 
     private var pickedGenre = 0
