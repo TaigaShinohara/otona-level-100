@@ -19,7 +19,8 @@ import kotlin.math.abs
 
 /** A separate window keeps the live quiz, selected answer and scroll position intact. */
 internal class NotebookScreen(
-    host: Activity, private val book: NotebookStore, private val level: Int
+    host: Activity, private val book: NotebookStore, private val level: Int,
+    private val practice: ((Boolean) -> Unit)? = null
 ) : ComponentDialog(host) {
     private val type = Lettering(context)
     private val sheet = Sheet(context)
@@ -107,6 +108,9 @@ internal class NotebookScreen(
     private fun index(stars: Boolean = false) {
         start(if (stars) "しおり" else "もくじ") { resumePage() }
         add(button("続きから読む") { resumePage() })
+        if (!stars) pages.firstOrNull { it.id !in book.seen }?.let { unread ->
+            add(button("未読へ　" + unread.title, true) { page(unread) })
+        }
         val shown = pages.filter { !stars || it.id in book.stars }
         if (shown.isEmpty()) add(text("気になるページの「しおりを挟む」を押すと、ここに残せます。"))
         for ((section, group) in shown.groupBy { it.section }) {
@@ -135,6 +139,13 @@ internal class NotebookScreen(
             add(text("↳ $note\n　― ${writer.sign}", 16, hex(writer.ink), writer).apply {
                 setBackgroundColor(hex("#F9E4A5"))
                 setPadding(dp(12), dp(10), dp(10), dp(10))
+            })
+        }
+        if (practice != null && (leaf.event == "back" || leaf.section == "覚える工夫")) {
+            val short = leaf.event == "back"
+            add(button(if (short) "かるく3問へ" else "復習を見に行く") {
+                dismiss()
+                practice.invoke(short)
             })
         }
         if (cover) add(text("物語に登場する仲間たちの記録です。通信は行いません。",14))

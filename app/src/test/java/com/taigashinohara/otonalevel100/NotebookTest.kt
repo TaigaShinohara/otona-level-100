@@ -51,6 +51,32 @@ class NotebookTest {
     private fun views(view: View): List<View> = listOf(view) + if (view is ViewGroup)
         (0 until view.childCount).flatMap { views(view.getChildAt(it)) } else emptyList()
 
+    @Test fun messagesFollowFacts() {
+        val book = NotebookStore(app)
+        val q = Questions.all.first()
+        assertEquals(Questions.categories, fields.map { it.genre })
+        assertEquals(36, genrePages.size)
+        assertEquals(50, scraps.size)
+        assertEquals(25, conversations.size)
+        assertEquals(25, doodles.size)
+        fun has(id: String) = book.available(5).any { it.id == id }
+        book.finish("11-", true)
+        assertFalse(has("clean"))
+        book.finish("000", true)
+        assertTrue(has("again"))
+        book.finish("11111", true)
+        assertTrue(has("clean"))
+        assertFalse(has("wrongtwice"))
+        book.answer(q, false, ReviewLogic.State(1, 1, 0), 0, false, 10, 0, 1)
+        assertTrue(has("wrongtwice"))
+        book.answer(q, true, ReviewLogic.State(1, 1, 0), 1, false, 11, 1, 1)
+        assertTrue(has("overcome"))
+        assertTrue(book.genreTip(q.category,5)!!.startsWith("use-"))
+        book.visited(1)
+        book.visited(3)
+        assertTrue(has("back"))
+    }
+
     @Test fun discoverAndRead() {
         val host = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val book = NotebookStore(host)

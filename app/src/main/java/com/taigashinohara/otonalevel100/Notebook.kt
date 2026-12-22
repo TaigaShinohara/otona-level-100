@@ -31,7 +31,7 @@ internal object Notebook {
                 reply = Writer.R to "あの鳥のヒゲを描いたのは俺。消すなよ。"),
             Leaf("promise", "序章", "約束", Writer.X,
                 "門の前で途方に暮れたら、ここへ戻っておいで。\n\n答えを一つ覚えた人は、次の誰かに覚え方を残す。それがこの帳面の約束。")
-        )
+        ) + scraps + genrePages + conversations + doodles
     }
 }
 
@@ -47,6 +47,79 @@ internal class NotebookStore(context: Context) {
     }
     fun star(id: String) = prefs.edit {
         putStringSet("stars", if (id in stars) stars - id else stars + id)
+    }
+
+    fun unlock(events: Set<String>) {
+        val old = ids("events")
+        val fresh = events - old
+        if (fresh.isNotEmpty()) prefs.edit {
+            putStringSet("events", old + fresh)
+            putStringSet("fresh", fresh)
+        }
+    }
+
+    fun visited(today: Long) {
+        val previous = prefs.getLong("visit", today)
+        if (today - previous >= 2) unlock(setOf("back"))
+        prefs.edit { putLong("visit", today) }
+    }
+
+    fun used(count: Int) {
+        if (count > 0) unlock(if (count > 1) setOf("life", "life2") else setOf("life"))
+    }
+
+    fun answer(q: Question, right: Boolean, previous: ReviewLogic.State?, streak: Int,
+               graduated: Boolean, attempted: Int, correct: Int, mode: Int) {
+        val field = fields.firstOrNull { it.genre == q.category }
+        val events = mutableSetOf(if (right) "right" else "miss")
+        if (field != null) {
+            val key = "count-${field.key}"
+            val count = prefs.getInt(key, 0) + 1
+            prefs.edit { putInt(key, count) }
+            events += "try-${field.key}"
+            if (count >= 2) events += "repeat-${field.key}"
+            if (count >= 10) events += "focus"
+        }
+        if (q.type == QType.CARD) {
+            events += "card"
+            if (!right) events += "forgot"
+        }
+        if (mode == 1) events += "weak"
+        if (previous != null) {
+            events += "review"
+            if (previous.streak == 0) events += if (right) "recovered" else "twice"
+        }
+        if (graduated) events += "graduated"
+        if (streak >= 3) events += "three"
+        if (streak >= 5) events += "five"
+        for (n in listOf(10, 50, 100, 200, 300, 500)) if (attempted >= n) events += "a$n"
+        for (n in listOf(10, 50, 100)) if (correct >= n) events += "r$n"
+        unlock(events)
+    }
+
+    fun finish(results: String, daily: Boolean) {
+        val hits = results.count { it == '1' }
+        val misses = results.count { it == '0' }
+        if (hits + misses == 0) return
+        unlock(buildSet {
+            if ('-' in results) add("skip")
+            if (hits == results.length) add("perfect")
+            if (hits == 0 && misses == results.length) add("zero")
+            if (hits >= 2 && misses == 1 && hits + misses == results.length) add("near")
+            if (daily && results.length == 3) add("short")
+        })
+    }
+
+    fun genreTip(genre: String, level: Int): String? {
+        val key = fields.find { it.genre == genre }?.key ?: return null
+        return available(level).lastOrNull { it.id == "tip-$key" || it.id == "use-$key" }?.id
+    }
+
+    fun suggestion(level: Int): Leaf? {
+        val unread = available(level).filterNot { it.id in seen }
+        if ("secret" !in seen) return unread.firstOrNull()
+        val fresh = ids("fresh")
+        return unread.firstOrNull { it.event in fresh } ?: unread.firstOrNull()
     }
 
     fun available(level: Int): List<Leaf> {
