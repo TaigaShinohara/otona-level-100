@@ -35,7 +35,7 @@ class OnDeviceAiTest {
 
         override suspend fun generate(prompt: String): String? {
             generateCalls++
-            val next = generateQueue.removeFirstOrNull() ?: { "がんばったね。少しずつ進んでいるよ。" }
+            val next = generateQueue.removeFirstOrNull() ?: { "次は木馬で気をそらそうっと。" }
             return next()
         }
     }
@@ -47,14 +47,21 @@ class OnDeviceAiTest {
 
     private val stats = SessionStats(
         correct = 4, attempted = 5, bestGenre = "敬語",
-        level = 12, title = "駆け出しオトナ", leveledUp = false,
+        level = 12, title = "背伸びする子", leveledUp = false,
     )
+
+    @Test
+    fun rejectsEncouragementAndWrongLevelVoice() = runBlocking {
+        val client = FakeClient()
+        client.generateQueue.add { "がんばったね。" }
+        assertNull(backend(client).sessionComment(stats.copy(level = 100)))
+    }
 
     @Test
     fun availableGeneratesComment() = runBlocking {
         val client = FakeClient()
         val comment = backend(client).sessionComment(stats)
-        assertEquals("がんばったね。少しずつ進んでいるよ。", comment)
+        assertEquals("次は木馬で気をそらそうっと。", comment)
         assertEquals(1, client.generateCalls)
     }
 
@@ -78,7 +85,7 @@ class OnDeviceAiTest {
         val client = FakeClient(statusThrows = true)
         val cache = FakeCache()
         val comment = backend(client, cache).sessionComment(stats)
-        assertEquals("がんばったね。少しずつ進んでいるよ。", comment)
+        assertEquals("次は木馬で気をそらそうっと。", comment)
         assertEquals(OnDeviceAi.CACHE_AVAILABLE, cache.value) // probe成功で利用可に昇格
     }
 
@@ -86,9 +93,9 @@ class OnDeviceAiTest {
     fun firstGenerationFailureRetriesOnce() = runBlocking {
         val client = FakeClient()
         client.generateQueue.add { throw RuntimeException("AICore warming up") }
-        client.generateQueue.add { "2回目で通ったよ。この調子。" }
+        client.generateQueue.add { "採点機に飴をあげたら、味方になるかな？" }
         val comment = backend(client).sessionComment(stats)
-        assertEquals("2回目で通ったよ。この調子。", comment)
+        assertEquals("採点機に飴をあげたら、味方になるかな？", comment)
         assertEquals(2, client.generateCalls)
     }
 
@@ -108,7 +115,7 @@ class OnDeviceAiTest {
         val cache = FakeCache(OnDeviceAi.CACHE_AVAILABLE)
         val comment = backend(client, cache).sessionComment(stats)
         assertEquals(0, client.checkCalls) // キャッシュで確認を省いた
-        assertEquals("がんばったね。少しずつ進んでいるよ。", comment)
+        assertEquals("次は木馬で気をそらそうっと。", comment)
     }
 
     @Test

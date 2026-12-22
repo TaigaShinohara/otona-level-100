@@ -80,15 +80,19 @@ data class SessionStats(
 object AiComment {
     const val MAX_CHARS = 90
 
+    fun choices(level: Int) = when {
+        level >= LevelSystem.MAX_LEVEL -> listOf("次回はどうぞご欠席くださいませ。", "採点機に抗議してまいります。")
+        level >= Warden.HOSTILE.from -> listOf("門の鍵を替えろ。今すぐだ。", "採点機め、余計なことを。")
+        else -> listOf("次は木馬で気をそらそうっと。", "採点機に飴をあげたら、味方になるかな？")
+    }
+
     fun promptFor(s: SessionStats): String {
-        val genre = s.bestGenre?.let { "一番よくできたジャンルは「${it}」。 " } ?: ""
-        val up = if (s.leveledUp) "レベルアップした。 " else ""
-        return "あなたは常識クイズアプリのマスコット「フクロウ」です。" +
-            "今日の結果：${s.attempted}問中${s.correct}問正解。 ${genre}${up}" +
-            "今のレベルは Lv.${s.level}（称号：${s.title}）。 " +
-            "この結果への短い感想を、親しみやすく、2文以内・${MAX_CHARS}字以内で書いてください。" +
-            "新しい事実や知識は書かないこと。感想と励ましだけにすること。" +
-            "文章だけを返し、挨拶や前置きは不要です。"
+        val genre = s.bestGenre?.let { "得意なジャンルは「$it」。" } ?: ""
+        val up = if (s.leveledUp) "レベルアップ。" else ""
+        return "夢の園に客を引き止めたい管理人の独り言を選んでください。" +
+            "${s.attempted}問中${s.correct}問正解。$genre$up Lv.${s.level}（${s.title}）。" +
+            "新しい事実や知識は書かないこと。次から一つだけ原文のまま返してください。\n" +
+            choices(s.level).joinToString("\n")
     }
 
     /**
@@ -182,12 +186,12 @@ class OnDeviceAi(
     }
 
     /** 生成を1回試す（初回失敗への1回再試行つき）。整形して返す。 */
-    private suspend fun generateWithRetry(prompt: String): String? {
+    private suspend fun generateWithRetry(prompt: String, allowed: List<String>): String? {
         for (attempt in 0..1) {
             try {
                 val raw = withTimeoutOrNull(GENERATE_TIMEOUT_MS) { client.generate(prompt) }
                 val clean = AiComment.sanitize(raw)
-                if (clean != null) return clean
+                if (clean != null && clean in allowed) return clean
                 if (raw != null) recordError(IllegalStateException("生成文が整形で不採用"))
             } catch (e: CancellationException) {
                 throw e
@@ -206,14 +210,14 @@ class OnDeviceAi(
     suspend fun sessionComment(stats: SessionStats): String? {
         val prompt = AiComment.promptFor(stats)
         return when (cachedStatus() ?: diagnose()) {
-            AiStatus.AVAILABLE -> generateWithRetry(prompt)?.also { cache(AiStatus.AVAILABLE) }
+            AiStatus.AVAILABLE -> generateWithRetry(prompt, AiComment.choices(stats.level))?.also { cache(AiStatus.AVAILABLE) }
             // 確認だけ失敗する端末向け probe：生成を直接試し、通れば利用可に昇格
-            AiStatus.CHECK_FAILED -> generateWithRetry(prompt)?.also { cache(AiStatus.AVAILABLE) }
+            AiStatus.CHECK_FAILED -> generateWithRetry(prompt, AiComment.choices(stats.level))?.also { cache(AiStatus.AVAILABLE) }
             else -> null
         }
     }
 
     /** 診断画面の「生成を試す」。 */
     suspend fun verifyGeneration(): String? =
-        generateWithRetry("「今日も少し進んだ」とだけ、そのまま返してください。")
+        generateWithRetry("「管理人、応答せよ」とだけ返してください。", listOf("管理人、応答せよ"))
 }

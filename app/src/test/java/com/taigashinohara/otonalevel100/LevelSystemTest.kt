@@ -15,7 +15,7 @@ class LevelSystemTest {
 
     @Test fun level1AtZeroXp() {
         assertEquals(1, LevelSystem.levelForXp(0))
-        assertEquals("見習いオトナ", LevelSystem.titleForLevel(1))
+        assertEquals("おちびちゃん", LevelSystem.titleForLevel(1))
     }
 
     @Test fun earlyLevelsAreFast() {
@@ -29,7 +29,7 @@ class LevelSystemTest {
         val total = LevelSystem.totalXpToMax()
         assertEquals(100, LevelSystem.levelForXp(total))
         assertEquals(100, LevelSystem.levelForXp(total + 100000))
-        assertEquals("オトナの達人", LevelSystem.titleForLevel(100))
+        assertEquals("大人・管理対象外", LevelSystem.titleForLevel(100))
         // Design target (v0.19.0): about 3 months of daily play to max.
         assertTrue("total=$total", total in 3800..4600)
     }
@@ -42,10 +42,10 @@ class LevelSystemTest {
     }
 
     @Test fun titlesAdvance() {
-        assertEquals("駆け出しオトナ", LevelSystem.titleForLevel(10))
-        assertEquals("一人前オトナ", LevelSystem.titleForLevel(45))
-        assertEquals("頼れるオトナ", LevelSystem.titleForLevel(65))
-        assertEquals("教養あるオトナ", LevelSystem.titleForLevel(85))
+        assertEquals("おちびちゃん", LevelSystem.titleForLevel(10))
+        assertEquals("要警戒の挑戦者", LevelSystem.titleForLevel(45))
+        assertEquals("管理人の天敵", LevelSystem.titleForLevel(65))
+        assertEquals("夢を破る者", LevelSystem.titleForLevel(85))
     }
 
     @Test fun curveReachesMaxInAboutThreeMonths() {
@@ -108,33 +108,19 @@ class XpGainTest {
     }
 }
 
-class PraiseTest {
-    @Test fun correctPraiseRotatesAndCelebratesStreaks() {
-        assertEquals("すごい！", Praise.forCorrect(1, 0))
-        assertEquals("その調子！", Praise.forCorrect(1, 1))
-        assertTrue(Praise.forCorrect(2, 5).contains("2連続正解"))
-        assertTrue(Praise.forCorrect(3, 0).contains("3連続正解"))
-    }
-
-    @Test fun cardPraiseRotates() {
-        assertEquals("覚えてた！すごい！", Praise.forCard(0))
-        assertTrue(Praise.forCard(1).contains("思い出せた"))
-    }
-
-    @Test fun skipsNeverEarnPerfectPraise() {
-        for (attempted in 0..4) for (correct in 0..attempted) {
-            val line = Praise.resultLine(correct, attempted, 5 - attempted)
-            assertFalse(line.contains("全問正解") || line.contains("完璧") || line.contains("完了"))
+class WardenTest {
+    @Test fun everyLevelUsesItsBand() {
+        val starts = listOf(1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 100)
+        for (level in 1..100) {
+            val w = Warden.at(level)
+            assertEquals(starts.last { it <= level }, w.from)
+            assertEquals(w.wrong, w.answer(false, false, 0, 1))
+            assertTrue(w.answer(true, true, 1, 2).isNotBlank())
+            assertTrue(w.answer(true, false, 2, 1) != w.right)
+            assertTrue(w.result(5, 5, 0).contains("全問正解"))
+            for (attempted in 0..4) for (correct in 0..attempted)
+                assertFalse(w.result(correct, attempted, 5 - attempted).contains("全問正解"))
         }
-        assertEquals("答えた3問はすべて正解！", Praise.resultLine(3, 3, 2))
-    }
-
-    @Test fun resultLineIsWarmAtEveryScore() {
-        assertEquals("全問正解！完璧な1セット！", Praise.resultLine(5, 5))
-        assertTrue(Praise.resultLine(4, 5).contains("あと1問"))
-        assertTrue(Praise.resultLine(3, 5).isNotBlank())
-        assertTrue(Praise.resultLine(1, 5).isNotBlank())
-        assertTrue(Praise.resultLine(0, 5).contains("伸びしろ"))
     }
 }
 

@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
  * remain available in the card's content description.
  * v0.13.0: celebration release (user request: praise the user much more,
  * with every delightful reaction available). Correct answers get rotating
- * praise headlines and streak lines (Praise), a haptic tick, a soft
+ * verdicts and the warden’s reactions, a haptic tick, a soft
  * synthesized chime, a bounce on the winning button, a pop-in banner and a
  * popping "+N XP" label. Level-ups and perfect sets get a haptic fanfare
  * and a rising chime. The result screen celebrates in words at every score,
@@ -207,7 +207,7 @@ class MainActivity : ComponentActivity() {
     private var sStartGrads: List<Int> = emptyList()
     private var showingResult = false
     // 端末AI（v0.22.0）：結果画面の「ひとこと」。生成は端末AIに任せ、
-    // 使えない端末では枠ごと出さない（従来の褒め言葉がそのまま残る）。
+    // 使えない端末では枠ごと出さない（管理人の台詞がそのまま残る）。
     private val aiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val onDeviceAi by lazy {
         OnDeviceAi(MlKitOnDeviceClient(), { store.aiStatusCache }, { store.aiStatusCache = it })
@@ -508,6 +508,14 @@ class MainActivity : ComponentActivity() {
         "経済・ニュース" to "ニュースの数字を家計に結びつける", "カタカナ語・和製英語" to "身近な外来語を言い換える"
     )
 
+    private fun voice(line: String) = label("管理人「$line」", sizeBody, look.text, bodyLeading = true)
+
+    private fun verdict() = heading(Warden.VERDICT, Park.TEAL).apply {
+        background = solid(Park.CREAM, 6, Park.MUSTARD, 2)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        gravity = Gravity.CENTER
+    }
+
     private fun showHome() {
         enter(World.TONIC)
         val xp = store.xp
@@ -524,26 +532,23 @@ class MainActivity : ComponentActivity() {
 
         val actions = column(side = 0)
         val main = column(top = 14, bottom = 12)
-        main.addView(heading(LevelSystem.titleForLevel(level)))
+        val warden = Warden.at(level)
+        val firstVisit = store.totalAnswered == 0 && level == 1 && saved == null
+        main.addView(heading(if (firstVisit) Warden.WELCOME else warden.title).apply {
+            if (firstVisit) {
+                gravity = Gravity.CENTER_HORIZONTAL
+                breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+            }
+        }, matchWrap())
+        main.addView(voice(if (firstVisit) "大人になりたい？ 夢の遊園地から出てみせてよ。" else warden.home))
         val states = store.allStates()
         if (saved == null || saved.counted) {
             val first = dailySet(today, states, reviewQueue(today, states), 5).first()
             main.addView(label("最初は「${first.category}」", sizeBody, look.text))
             main.addView(label(genreGoals.getValue(first.category), sizeSmall, look.sub))
         } else {
-            main.addView(label("途中から、ひとつずつ思い出そう", sizeBody, look.sub))
+            main.addView(label("途中の試練があります", sizeBody, look.sub))
         }
-        // A word only when it helps: the first days, and after a break (v0.18.0).
-        val gapDays = if (store.lastDailyDay >= 0) today - store.lastDailyDay else 0L
-        val greeting = when {
-            doneToday && store.sessionsDone <= 6 -> "今日はここまででOK。レベルは下がりません"
-            doneToday -> "今日はここまででも大丈夫です"
-            store.sessionsDone == 0 -> "間違えてもレベルは下がりません"
-            gapDays >= 2 -> "おかえり！ 無理なくいこう"
-            store.sessionsDone in 1..6 -> "間違えても、レベルは下がりません"
-            else -> null
-        }
-
         if (saved != null && !saved.counted && saved.index < saved.items.size) {
             if (largeText) {
                 val step = saved.positionLabel()
@@ -561,7 +566,19 @@ class MainActivity : ComponentActivity() {
         }
 
         val rest = column(bottom = 20)
-        if (greeting != null) rest.addView(label(greeting, sizeSmall, look.sub))
+        if (level < LevelSystem.MAX_LEVEL) {
+            rest.addView(label("正解を重ねてLv.100になると、管理人はあなたを大人として扱います。間違えてもレベルは下がりません。", sizeSmall, look.sub))
+        }
+        rest.addView(secondaryButton("夢の遊園地の掟") {
+            notice("夢の遊園地の掟", "この園の管理人は、あなたを永遠に子供のまま閉じ込めたい。薬売りも占い師も、観覧車の影も大口の門も、同じフクロウの変装です。") { close ->
+                addView(label("一　求められた試練は拒めない。\n二　採点と記録には手を出せない。\n三　Lv.100の大人は閉じ込められない。以後は必ず敬語で接すること。", sizeBody, look.text, bodyLeading = true))
+                if (warden == Warden.DEFEATED) {
+                    addView(verdict(), matchWrap(10))
+                    addView(voice(Warden.SURRENDER), matchWrap(6))
+                } else addView(voice(warden.gate), matchWrap(10))
+                addView(quietButton("閉じる") { close() })
+            }
+        }, matchWrap(8))
 
         val learned = Questions.pool.filter { it.id in states }
         if (learned.isNotEmpty() && (saved == null || saved.counted)) {
@@ -628,15 +645,15 @@ class MainActivity : ComponentActivity() {
         // tap on the owl brings it back.
         if (OwlGrowth.canBranch(level)) {
             val chooser = column(side = 0, top = 20)
-            chooser.addView(heading(if (form.path == OwlGrowth.PATH_NONE) "どっちに育てる？"
-                else "進化の方向"))
+            chooser.addView(heading(if (form.path == OwlGrowth.PATH_NONE) "管理人の変装を選ぶ"
+                else "変装"))
             chooser.addView(evolutionOptions(form) { showScreen(0) }, matchWrap(8))
             chooser.visibility = if (form.path == OwlGrowth.PATH_NONE) View.VISIBLE else View.GONE
             rest.addView(chooser)
             hero.place(View(this).apply {
                 isClickable = true
                 isFocusable = true
-                contentDescription = "フクロウ。タップで進化の方向を選べます"
+                contentDescription = "フクロウ。タップで変装を選べます"
                 isSoundEffectsEnabled = false
                 setOnClickListener {
                     pulse()
@@ -648,9 +665,9 @@ class MainActivity : ComponentActivity() {
                 }
             }, 42f, 112f, 220f, 290f)
         }
-        // 応援の一言は、1セット終えてから。準備（受け取り）は、この画面からだけ。
+        // 管理人の独り言は、1セット終えてから。準備（受け取り）は、この画面からだけ。
         if (store.sessionsDone > 0) {
-            rest.addView(quietButton("応援の一言について") {
+            rest.addView(quietButton("管理人の独り言について") {
                 backToHome.isEnabled = true
                 showAiDiagnostics()
             }, matchWrap(16))
@@ -673,7 +690,7 @@ class MainActivity : ComponentActivity() {
                 background = solid(paint.first, look.radius, paint.third, look.lineWidth)
                 isClickable = true
                 isFocusable = true
-                contentDescription = if (selected) "$name 進化（選択中）" else "$name 進化にする"
+                contentDescription = if (selected) "$name 変装（選択中）" else "$name 変装する"
                 parkPress()
                 setOnClickListener {
                     if (selected) return@setOnClickListener
@@ -702,9 +719,9 @@ class MainActivity : ComponentActivity() {
         enter(World.TONIC)
         val hero = BarkerScene(this, owlForm(currentLevel()), dark)
         val col = column(top = 14, bottom = 12)
-        col.addView(heading("応援の一言"))
+        col.addView(heading("管理人の独り言"))
         col.addView(label(
-            "対応しているスマホでは、結果のあとに短い応援が付きます。問題を外に送ることはありません。",
+            "対応しているスマホでは、結果のあとに端末AIが管理人の独り言を選びます。問題を外に送ることはありません。",
             sizeSmall, look.sub, bodyLeading = true))
         val statusLabel = label("状態：確認中…", sizeBody, look.text)
         statusLabel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -712,7 +729,7 @@ class MainActivity : ComponentActivity() {
         val resultLabel = label("", sizeBody, look.accent)
         resultLabel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         col.addView(resultLabel)
-        val prepareNote = label("準備では、応援用のデータをこのスマホに受け取ります。", sizeSmall, look.sub)
+        val prepareNote = label("準備では、独り言用のデータをこのスマホに受け取ります。", sizeSmall, look.sub)
         prepareNote.visibility = View.GONE
         col.addView(prepareNote)
 
@@ -723,7 +740,7 @@ class MainActivity : ComponentActivity() {
             AiStatus.UNAVAILABLE -> "状態：このスマホでは使えません"
             AiStatus.CHECK_FAILED -> "状態：確認できませんでした"
         }
-        val prepareBtn = primaryButton("応援の準備を始める") {}
+        val prepareBtn = primaryButton("独り言の準備を始める") {}
         val tryBtn = secondaryButton("試しに一言出してみる") {}
         val retryBtn = secondaryButton("状態を再確認する") {}
         val actions = listOf(prepareBtn, retryBtn, tryBtn)
@@ -756,7 +773,7 @@ class MainActivity : ComponentActivity() {
             retryBtn.visibility = View.GONE
             aiScope.launch {
                 if (onDeviceAi.prepareModel()) {
-                    update(AiStatus.AVAILABLE, "これからは、結果のあとに応援の一言が出ます。")
+                    update(AiStatus.AVAILABLE, "これからは、結果のあとに管理人の独り言が出ます。")
                 } else {
                     update(onDeviceAi.diagnose(), "準備できませんでした。")
                 }
@@ -1417,7 +1434,7 @@ class MainActivity : ComponentActivity() {
             val after = ReviewLogic.onAnswer(before ?: ReviewLogic.initial(today), correct, today)
             store.saveState(q.id, after)
             if (correct && before != null && !ReviewLogic.isGraduated(before) && ReviewLogic.isGraduated(after)) {
-                message = "フクロウ「この問題は卒業！」"
+                message = "この問題は卒業！"
             }
             if (correct && isConfirmation) store.setConfirm(q.id, false)
         }
@@ -1441,7 +1458,7 @@ class MainActivity : ComponentActivity() {
             sStreak = 0
         }
         if (correct && (isConfirmation || (isReview && before.streak == 0))) {
-            return "フクロウ「今度は思い出せたね！」"
+            return "今度は思い出せた！"
         }
         return message
     }
@@ -1459,11 +1476,13 @@ class MainActivity : ComponentActivity() {
                 (newLevel?.let { "\nLv. $it にアップ！" } ?: "")
             newLevel != null -> if (q.type == QType.CARD) "思い出せた！ Lv. $newLevel にアップ！"
                 else "正解！ Lv. $newLevel にアップ！"
-            q.type == QType.CARD -> if (correct) Praise.forCard(store.totalAnswered) else null
-            correct -> "正解！ ${Praise.forCorrect(sStreak, store.totalAnswered)}"
+            q.type == QType.CARD -> if (correct) "思い出せた！" else "まだだった"
+            correct -> "正解！"
             else -> "正解は「${item.choices[item.answerIndex]}」"
         }
-        headline?.let { feedback.addView(heading(it, look.accent)) }
+        feedback.addView(heading(headline, look.accent))
+        if (correct && sStreak >= 2 && xpGain > 0)
+            feedback.addView(label("${sStreak}連続正解！", sizeSmall, look.accent))
         if (correct && xpGain > 0) {
             val xpLabel = label("+${xpGain} ポイント", sizeBody, look.text)
             feedback.addView(xpLabel, LinearLayout.LayoutParams(
@@ -1471,6 +1490,15 @@ class MainActivity : ComponentActivity() {
         }
         val explanation = label(q.explanation, sizeBody, look.text, bodyLeading = true)
         feedback.addView(explanation)
+        val warden = Warden.at(currentLevel())
+        if (newLevel == LevelSystem.MAX_LEVEL) {
+            feedback.addView(voice("認めない。お前なんかが、大人になれるはずが――"))
+            feedback.addView(verdict(), matchWrap(6))
+            feedback.addView(voice(Warden.SURRENDER), matchWrap(6))
+        } else {
+            val reaction = warden.answer(correct, q.type == QType.CARD, sStreak, store.totalAnswered)
+            feedback.addView(voice(reaction), matchWrap(6))
+        }
         if (animate && !reduceMotion()) explanation.arrive(4f)
         feedback.details.visibility = View.VISIBLE
     }
@@ -1694,7 +1722,9 @@ class MainActivity : ComponentActivity() {
         val attempted = sItems.size - skipped
         val title = LevelSystem.titleForLevel(newLevel)
 
-        val hero = GateScene(this, sResults.concatToString())
+        val warden = Warden.at(newLevel)
+        val escaped = leveledUp && warden == Warden.DEFEATED
+        val hero = GateScene(this, sResults.concatToString(), newLevel)
         // The marquee is now smaller. Keep the full accessible score in scalable text below.
         val marquee = if (attempted == 0) "★" else "$sCorrect/$attempted"
         hero.lettering(marquee, 103f, 30f, 184f, 88f, 48f, type.numbers(World.GATE),
@@ -1720,11 +1750,14 @@ class MainActivity : ComponentActivity() {
             if (skipped > 0) "スキップ ${skipped}問" else null
         )
         main.addView(label(summary.joinToString("　"), sizeSmall, look.sub), matchWrap(6))
-        if (leveledUp && title != LevelSystem.titleForLevel(startLevel))
-            main.addView(label("称号が「$title」になりました", sizeBody, look.accent))
-        // v0.18.0 (案5): every 10th level is a milestone of its own.
-        if (leveledUp && newLevel % 10 == 0)
-            main.addView(label("Lv. $newLevel 到達！ 大きな節目！", sizeBody, look.accent))
+        if (escaped) {
+            main.addView(verdict(), matchWrap(6))
+            main.addView(voice("出口はあちらでございます。……二度とお越しになりませんように。"), matchWrap(6))
+        } else {
+            if (leveledUp && title != LevelSystem.titleForLevel(startLevel))
+                main.addView(label("称号が「$title」になりました", sizeBody, look.accent))
+            main.addView(voice(warden.result(sCorrect, attempted, skipped)), matchWrap(6))
+        }
         val afterGrads = currentGradsSnapshot()
         val rest = column(top = 14, bottom = 20)
         val recap = learningRecap(sItems.map { it.q }, sResults)
@@ -1732,10 +1765,10 @@ class MainActivity : ComponentActivity() {
             rest.addView(heading("今日のおさらい", look.accent))
             rest.addView(applicationCards(recap), matchWrap(4))
         }
-        // 応援の一言は、言葉ができたときだけ出す。「考え中」は出さない。
-        // できなければ、上の褒め言葉だけが残る。
-        if (attempted > 0 && skipped == 0) {
-            val aiBody = label(sAiComment?.let { "「$it」" } ?: "", sizeBody, look.text)
+        // 管理人の独り言は、言葉ができたときだけ出す。「考え中」は出さない。
+        // できなければ、上の台詞だけが残る。
+        if (!escaped && attempted > 0 && skipped == 0) {
+            val aiBody = label(sAiComment?.let { "管理人の独り言「$it」" } ?: "", sizeBody, look.text)
             aiBody.visibility = if (sAiComment != null) View.VISIBLE else View.GONE
             rest.addView(aiBody)
             if (justFinished && sAiComment == null && !sAiRequested) {
@@ -1746,11 +1779,12 @@ class MainActivity : ComponentActivity() {
                     sItems.indices.any { sItems[it].q.category == cat && sResults.getOrNull(it) == '1' }
                 }
                 val stats = SessionStats(sCorrect, attempted, bestGenre, newLevel, title, leveledUp)
+                val session = sItems
                 aiScope.launch {
                     val text = onDeviceAi.sessionComment(stats)
-                    if (text != null && showingResult) {
+                    if (text != null && showingResult && sItems === session) {
                         sAiComment = text
-                        aiBody.text = "「$text」"
+                        aiBody.text = "管理人の独り言「$text」"
                         aiBody.visibility = View.VISIBLE
                     }
                 }
@@ -1767,18 +1801,18 @@ class MainActivity : ComponentActivity() {
         val portraitSize = dp(if (largeText) 54 else 68)
         owlRow.addView(owlView, LinearLayout.LayoutParams(portraitSize, portraitSize))
         val owlTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
-        val branchReady = OwlGrowth.canBranch(newLevel) && form.path == OwlGrowth.PATH_NONE
+        val branchReady = !escaped && OwlGrowth.canBranch(newLevel) && form.path == OwlGrowth.PATH_NONE
         val stageName = OwlGrowth.stageName(form.stage, form.path)
         when {
             evolved -> {
-                owlTexts.addView(heading("進化した！", look.accent))
+                owlTexts.addView(heading("管理人が変装した！", look.accent))
                 owlTexts.addView(label("$stageName になった", sizeBody, look.text))
             }
-            branchReady -> owlTexts.addView(label("フクロウ：$stageName", sizeBody, look.text))
+            branchReady -> owlTexts.addView(label("管理人：$stageName", sizeBody, look.text))
             else -> {
-                owlTexts.addView(label("フクロウ：$stageName", sizeBody, look.text))
+                owlTexts.addView(label("管理人：$stageName", sizeBody, look.text))
                 val next = OwlGrowth.nextStageLevel(newLevel)
-                owlTexts.addView(label(if (next != null) "Lv. $next で進化" else "最終形", sizeSmall, look.sub))
+                owlTexts.addView(label(if (next != null) "Lv. $next で変装" else "最終形", sizeSmall, look.sub))
             }
         }
         // v0.18.0 (案5): Lv.40 / Lv.50 earn the owl a new accessory.
@@ -1788,7 +1822,7 @@ class MainActivity : ComponentActivity() {
         val celebrate = branchReady || evolved || OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel)
         (if (celebrate) main else rest).addView(owlRow, matchWrap(10))
         if (branchReady) {
-            main.addView(heading("どっちに育てる？"), matchWrap(8))
+            main.addView(heading("管理人の変装を選ぶ"), matchWrap(8))
             main.addView(evolutionOptions(form) { showResult() }, matchWrap(6))
             main.addView(label("あとでホームのフクロウから変更できます", sizeSmall, look.sub), matchWrap(6))
         }
@@ -1805,19 +1839,15 @@ class MainActivity : ComponentActivity() {
         }
 
 
-        rest.addView(label(
-            if (attempted == 0) Praise.resultLine(0, 0) else when (sMode) {
-                1 -> "練習、おつかれさま"
-                2 -> "今日の復習、おつかれさま"
-                3 -> "ジャンルの挑戦、おつかれさま"
-                else -> "今日の分は完了。よくできました"
-            }, sizeBody, look.sub), matchWrap(12))
+        if (attempted > 0 && sMode == 0)
+            rest.addView(label("今日の分は完了", sizeBody, look.sub), matchWrap(12))
 
         val page = HeroPage(this, hero, main, rest).apply {
             minHero = 0.18f
             maxHero = if (branchReady || largeText) 0.23f else 0.28f
         }
         val finish = when {
+            escaped -> primaryButton("大人としてホームへ") { showScreen(0) }
             branchReady && attempted > 0 -> secondaryButton("あとで選ぶ") { showScreen(0) }
             attempted == 0 -> primaryButton("もう一度挑戦する") {
                 startSession(sMode, sItems.firstOrNull()?.q?.category, sItems.size)
@@ -1903,7 +1933,8 @@ class MainActivity : ComponentActivity() {
         val due = reviews.questions
         val weak = Questions.pool.filter { q -> states[q.id]?.let { ReviewLogic.isWeak(it) } == true }
 
-        val hero = FortuneScene(this, owlForm(currentLevel()))
+        val level = currentLevel()
+        val hero = FortuneScene(this, owlForm(level))
         val glass = hex("#F4FFE0")
         hero.lettering("今日の復習", 115f, 288f, 160f, 20f, 16f, type.words(World.FORTUNE), glass)
         if (due.isEmpty()) {
@@ -1935,8 +1966,7 @@ class MainActivity : ComponentActivity() {
                 val state = states.getValue(q.id)
                 !ReviewLogic.isGraduated(state) && ReviewLogic.isGraduated(ReviewLogic.onAnswer(state, true, today))
             }
-            main.addView(label(if (near > 0) "今回の正解で卒業できる問題が${near}問"
-                else "フクロウ「前の問題、覚えてるかな？」", sizeBody, look.text))
+            if (near > 0) main.addView(label("今回の正解で卒業できる問題が${near}問", sizeBody, look.text))
             actions.addView(primaryButton(if (due.size > count) "まず${count}問を復習する" else "${count}問を復習する") { requestSession(2) })
         } else if (weak.isEmpty()) {
             if (saved != null) {
@@ -1949,6 +1979,8 @@ class MainActivity : ComponentActivity() {
         } else {
             actions.addView(primaryButton("もう一度練習（${minOf(weak.size, 5)}問）") { requestSession(1) })
         }
+        val prediction = if (states.isEmpty() && level == 1) "キミの未来？ ずっと子供と出てるよ。" else Warden.at(level).review
+        main.addView(voice(prediction))
         if (reviews.spotCheck != null) main.addView(label("覚えた問題が、今日は1問だけ戻っています", sizeSmall, look.sub), matchWrap(6))
         val rest = column(top = 4, bottom = 20)
         val help = "間違えた問題は翌日以降に出ます。3回続けて正解すると卒業です。"
@@ -1984,7 +2016,8 @@ class MainActivity : ComponentActivity() {
         fun ticket() = "${Questions.categories[pickedGenre]}に挑戦"
         val start = primaryButton(ticket()) { requestSession(3, Questions.categories[pickedGenre]) }
         start.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        val hero = WheelScene(this, Questions.categories,
+        val level = currentLevel()
+        val hero = WheelScene(this, Questions.categories, level = level,
             solved = solved,
             totals = byGenre.map { it.size },
             lit = byGenre.map { qs -> qs.any { states[it.id] != null } },
@@ -1998,6 +2031,7 @@ class MainActivity : ComponentActivity() {
         }
         hero.lettering("カテゴリ", 20f, 16f, 110f, 34f, 24f, type.words(World.WHEEL), look.text)
         val main = column(top = 12, bottom = 8)
+        main.addView(voice(Warden.at(level).wheel))
         main.addView(caption("ゴンドラでジャンルを選ぶ"))
         main.addView(secondaryButton("一覧から選ぶ") {
             notice("ジャンルを選ぶ", "覚えた問題数 / 全問題数") { close ->

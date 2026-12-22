@@ -15,8 +15,7 @@ object LevelSystem {
     const val BEGINNER_LEVEL = 10
 
     /**
-     * XP needed to advance from [level] to level+1. The bands match the
-     * title bands. v0.19.0 (user request): retuned so a steady daily player
+     * XP needed to advance from [level] to level+1. v0.19.0 (user request): retuned so a steady daily player
      * (one 5-question set a day, roughly 45 XP/day) reaches the top rank in
      * about 3 months — the v1.3 curve (10,350 XP, ~8.5 months) made Lv.100
      * feel out of sight. Total to Lv100 is now 4,140 XP. The floor rule in
@@ -86,15 +85,7 @@ object LevelSystem {
         return cumulativeXp(level + 1) - xp
     }
 
-    fun titleForLevel(level: Int): String = when {
-        level >= 100 -> "オトナの達人"
-        level >= 85 -> "教養あるオトナ"
-        level >= 65 -> "頼れるオトナ"
-        level >= 45 -> "一人前オトナ"
-        level >= 25 -> "一人前手前"
-        level >= 10 -> "駆け出しオトナ"
-        else -> "見習いオトナ"
-    }
+    fun titleForLevel(level: Int): String = Warden.at(level).title
 
     /** Total XP required to reach Lv100 (for design checks in tests). */
     fun totalXpToMax(): Int = cumulativeXp(MAX_LEVEL)
@@ -185,41 +176,6 @@ object LocalDay {
     fun today(nowMillis: Long = System.currentTimeMillis()): Long {
         val offset = java.util.TimeZone.getDefault().getOffset(nowMillis)
         return Math.floorDiv(nowMillis + offset, 86_400_000L)
-    }
-}
-
-/**
- * Praise lines (v0.13.0, user request: celebrate the user much more).
- * Pure selection logic so it is unit-testable; the wording always stays on
- * the "never shame" side — even a low score gets a warm line.
- */
-object Praise {
-    private val correctPool = listOf(
-        "すごい！", "その調子！", "さすが！", "バッチリ！", "完璧！", "いいね！", "やったね！"
-    )
-    private val cardPool = listOf(
-        "覚えてた！すごい！", "バッチリ思い出せた！", "しっかり記憶に残ってる！"
-    )
-
-    /** Praise for a correct quiz answer; consecutive streaks get their own line. */
-    fun forCorrect(streak: Int, pick: Int): String =
-        if (streak >= 2) "${streak}連続正解！絶好調！"
-        else correctPool[Math.floorMod(pick, correctPool.size)]
-
-    /** Praise for remembering a card. */
-    fun forCard(pick: Int): String = cardPool[Math.floorMod(pick, cardPool.size)]
-
-    /** Warm headline for the result screen, by score. Never shaming. */
-    fun resultLine(correct: Int, total: Int, skipped: Int = 0): String = when {
-        total == 0 -> "今日はここまで。また気が向いたら"
-        skipped > 0 && total == 1 && correct == 1 -> "答えた1問は正解！"
-        skipped > 0 && correct == total -> "答えた${total}問はすべて正解！"
-        skipped > 0 -> "答えた${total}問のうち${correct}問正解。また少しずつ"
-        total > 0 && correct >= total -> "全問正解！完璧な1セット！"
-        correct == total - 1 && total >= 4 -> "あと1問で全問正解！すごい！"
-        correct >= 3 -> "よくできました！その調子！"
-        correct >= 1 -> "おつかれさま！間違えた問題は、また会える"
-        else -> "おつかれさま！間違いは伸びしろ。"
     }
 }
 

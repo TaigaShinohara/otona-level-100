@@ -171,7 +171,7 @@ class ParkLookTest {
         notice("park-notice1$suffix", "復習", "もう一度練習（4問）")
         notice("park-notice2$suffix", "カテゴリ", "ことわざ。", "ことわざに挑戦")
         notice("park-genre-list$suffix", "カテゴリ", "一覧から選ぶ")
-        screen("park-cheer$suffix", ::progress) { tap(it, "応援の一言について") }
+        screen("park-warden$suffix", ::progress) { tap(it, "管理人の独り言について") }
         screen("park-home$suffix", ::progress)
         screen("park-review$suffix", ::progress) { tap(it, "復習") }
         screen("park-wheel$suffix", ::progress) { tap(it, "カテゴリ"); tap(it, "ことわざ。") }
