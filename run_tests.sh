@@ -68,6 +68,7 @@ cd app
   com.taigashinohara.otonalevel100.LevelSystemTest \
   com.taigashinohara.otonalevel100.SessionDesignTest \
   com.taigashinohara.otonalevel100.WardenTest \
+  com.taigashinohara.otonalevel100.NotebookTest \
   com.taigashinohara.otonalevel100.SessionRestoreTest \
   com.taigashinohara.otonalevel100.OwlGrowthTest \
   com.taigashinohara.otonalevel100.SeasonalTest \

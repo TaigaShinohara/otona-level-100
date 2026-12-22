@@ -516,6 +516,25 @@ class MainActivity : ComponentActivity() {
         gravity = Gravity.CENTER
     }
 
+    private val book by lazy { NotebookStore(this) }
+
+    private fun notebookButton(): Button {
+        fun title() = when {
+            book.seen.isEmpty() -> "落としもの　らくがきちょうを開く"
+            book.available(currentLevel()).any { it.id !in book.seen } -> "らくがきちょう　新しい書き込み"
+            else -> "らくがきちょう　続きから読む"
+        }
+        lateinit var entry: Button
+        entry = secondaryButton(title()) {
+            val next = book.available(currentLevel()).firstOrNull { it.id !in book.seen }
+            NotebookScreen(this, book, currentLevel()).apply {
+                setOnDismissListener { entry.text = title() }
+                open(next?.id)
+            }
+        }
+        return entry
+    }
+
     private fun showHome() {
         enter(World.TONIC)
         val xp = store.xp
@@ -566,12 +585,13 @@ class MainActivity : ComponentActivity() {
         }
 
         val rest = column(bottom = 20)
+        if (store.notebookFound) rest.addView(notebookButton(), matchWrap(6))
         if (level < LevelSystem.MAX_LEVEL) {
             rest.addView(label("正解を重ねてLv.100になると、管理人はあなたを大人として扱います。間違えてもレベルは下がりません。", sizeSmall, look.sub))
         }
         rest.addView(secondaryButton("夢の遊園地の掟") {
-            notice("夢の遊園地の掟", "この園の管理人は、あなたを永遠に子供のまま閉じ込めたい。薬売りも占い師も、観覧車の影も大口の門も、同じフクロウの変装です。") { close ->
-                addView(label("一　求められた試練は拒めない。\n二　採点と記録には手を出せない。\n三　Lv.100の大人は閉じ込められない。以後は必ず敬語で接すること。", sizeBody, look.text, bodyLeading = true))
+            notice("夢の遊園地の掟", "入園したら、まずは今日の問題へ。短いセットや好きなジャンルからも始められます。") { close ->
+                addView(label("一　初めての問題や期限が来た復習に正解すると加点。\n二　間違えてもレベルは下がりません。\n三　Lv.100で大人として認定。", sizeBody, look.text, bodyLeading = true))
                 if (warden == Warden.DEFEATED) {
                     addView(verdict(), matchWrap(10))
                     addView(voice(Warden.SURRENDER), matchWrap(6))
@@ -877,13 +897,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun persistSession() {
+    private fun persistSession(completed: Boolean = false) {
         store.saveSession(
             ProgressStore.SavedSession(
                 sItems.map { ProgressStore.SavedItem(it.q.id, it.order) },
                 sIndex, sCorrect, sXp, sStreak, sStartXp, sMode, sAnswered, sChosen, sCounted,
                 sStartGrads, sResults.concatToString(), startLevel = sStartLevel, cardRevealed = sCardRevealed
-            )
+            ), completed
         )
     }
 
@@ -1706,12 +1726,8 @@ class MainActivity : ComponentActivity() {
         backToHome.isEnabled = true
         val justFinished = !sCounted
         if (!sCounted) {
-            if (sMode == 0 && sResults.any { it == '1' || it == '0' }) {
-                store.sessionsDone += 1
-                store.lastDailyDay = ProgressStore.today()
-            }
             sCounted = true
-            persistSession()
+            persistSession(completed = true)
         }
         enter(World.GATE)
         selectTab(when (Look.worldForMode(sMode)) { World.FORTUNE -> 1; World.WHEEL -> 2; else -> 0 })
@@ -1760,6 +1776,11 @@ class MainActivity : ComponentActivity() {
         }
         val afterGrads = currentGradsSnapshot()
         val rest = column(top = 14, bottom = 20)
+        if (store.notebookFound) {
+            if (book.seen.isEmpty() && newLevel < 100)
+                rest.addView(voice("そんならくがきちょう、放っておけば？"))
+            rest.addView(notebookButton(), matchWrap(6))
+        }
         val recap = learningRecap(sItems.map { it.q }, sResults)
         if (recap.isNotEmpty()) {
             rest.addView(heading("今日のおさらい", look.accent))

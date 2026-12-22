@@ -168,8 +168,21 @@ class ProgressStore(context: Context) {
         val cardRevealed: Boolean = false
     )
 
-    fun saveSession(s: SavedSession) {
+    // Older installs recorded daily sets only. Never estimate unrecorded sets.
+    val notebookSets get() = prefs.getInt("book_sets", sessionsDone)
+    val notebookFound get() = LevelSystem.levelForXp(xp, levelFloor) >= 5 || notebookSets >= 2
+
+    fun saveSession(s: SavedSession, completed: Boolean = false) {
         prefs.edit()
+            .also { editor ->
+                if (completed && !prefs.getBoolean("s_counted", false) && s.results.any { it == '0' || it == '1' }) {
+                    editor.putInt("book_sets", notebookSets + 1)
+                    if (s.mode == 0) {
+                        editor.putInt("sessions_done", sessionsDone + 1)
+                        editor.putLong("last_daily_day", today())
+                    }
+                }
+            }
             .putString("s_items", s.items.joinToString(";") { it.qid + ":" + it.order.joinToString(",") })
             .putInt("s_index", s.index).putInt("s_correct", s.correct).putInt("s_xp", s.xp)
             .putInt("s_streak", s.streak).putInt("s_startXp", s.startXp).putInt("s_mode", s.mode)
