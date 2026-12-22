@@ -12,7 +12,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w360dp-h720dp-xhdpi")
 class NotebookTest {
     private val app get() = RuntimeEnvironment.getApplication()
 
@@ -77,6 +78,63 @@ class NotebookTest {
         assertTrue(has("back"))
     }
 
+    private fun capture(dialog: NotebookScreen, name: String) {
+        val root = dialog.window!!.decorView
+        val w = dialog.context.resources.displayMetrics.widthPixels
+        val h = dialog.context.resources.displayMetrics.heightPixels
+        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        root.layout(0,0,w,h)
+        val bitmap = android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888)
+        root.draw(android.graphics.Canvas(bitmap))
+        val dir = java.io.File("build/outputs/ui-check").apply { mkdirs() }
+        java.io.File(dir,"book-$name.png").outputStream().use {
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+        }
+    }
+
+    @Test fun privateDraftsSurviveReopeningAndDeletionDoesNotTouchProgress() {
+        val host = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val q = Questions.all.first()
+        val progress = ProgressStore(host)
+        progress.toggleUsed(q.id)
+        val book = NotebookStore(host)
+        var dialog = NotebookScreen(host, book, 16)
+        fun tap(title: String) {
+            views(dialog.window!!.decorView).filterIsInstance<TextView>().first { it.text == title }.performClick()
+        }
+        fun fields() = views(dialog.window!!.decorView).filterIsInstance<android.widget.EditText>()
+        dialog.attach(q)
+        fields().first().setText("旅人")
+        fields().last().setText("電話で使えた")
+        tap("青インク")
+        dialog.dismiss()
+        dialog = NotebookScreen(host, book, 16)
+        dialog.attach(q)
+        assertEquals("電話で使えた",fields().last().text.toString())
+        tap("記録を保存")
+        capture(dialog,"journal")
+        val journal = JournalStore(host)
+        val saved = journal.entries().single()
+        assertEquals(Writer.M,saved.pen)
+        assertEquals("旅人",saved.name)
+        assertEquals(q.id,saved.question)
+        assertEquals(16,saved.level)
+        assertTrue(journal.entries(true).isEmpty())
+        tap("編集する")
+        fields().last().setText("変更後")
+        tap("記録を保存")
+        assertEquals("変更後",journal.entries().single().body)
+        tap("記録を削除")
+        tap("キャンセル")
+        assertEquals(1,journal.entries().size)
+        tap("記録を削除")
+        tap("削除する")
+        assertTrue(journal.entries().isEmpty())
+        assertTrue(q.id in progress.usedIds())
+        dialog.dismiss()
+    }
+
     @Test fun discoverAndRead() {
         val host = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val book = NotebookStore(host)
@@ -85,8 +143,10 @@ class NotebookTest {
         fun tap(title: String) {
             views(dialog.window!!.decorView).filterIsInstance<TextView>().first { it.text == title }.performClick()
         }
+        capture(dialog,"cover")
         tap("表紙をめくる")
         tap("次の頁")
+        capture(dialog,"secret")
         tap("しおりを挟む")
         tap("しおり")
         tap("このページを見つけた君へ")

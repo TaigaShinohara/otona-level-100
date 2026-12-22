@@ -1545,6 +1545,9 @@ class MainActivity : ComponentActivity() {
                 if (store.notebookFound) addView(notebookButton({
                     book.genreTip(q.category, currentLevel())
                 }, "仲間の攻略メモ"), matchWrap(8))
+                if (store.notebookFound) addView(quietButton("自分のページに貼る") {
+                    NotebookScreen(this@MainActivity, book, currentLevel()).attach(q)
+                })
                 if (!reference.isSource) addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
                 addView(secondaryButton("${prefix}を開く　${reference.title}") {
                     try {

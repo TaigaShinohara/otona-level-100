@@ -15,6 +15,7 @@ import android.widget.*
 import androidx.activity.ComponentDialog
 import androidx.activity.addCallback
 import androidx.core.view.ViewCompat
+import androidx.core.widget.doAfterTextChanged
 import kotlin.math.abs
 
 /** A separate window keeps the live quiz, selected answer and scroll position intact. */
@@ -48,6 +49,7 @@ internal class NotebookScreen(
         val top = LinearLayout(context)
         top.addView(button("もくじ") { index() }, weight())
         top.addView(button("しおり") { index(true) }, weight())
+        top.addView(button("自分") { journalIndex() }, weight())
         top.addView(button("閉じる") { dismiss() }, weight())
         layout.addView(top)
         sheet.setPadding(dp(34), dp(16), dp(16), dp(26))
@@ -58,9 +60,160 @@ internal class NotebookScreen(
         onBackPressedDispatcher.addCallback(this) { goBack() }
     }
 
+    private val journal = JournalStore(context)
+    private fun stamp(entry: JournalEntry) =
+        "${java.time.LocalDate.ofEpochDay(entry.date)}　Lv.${entry.level}"
+
+    fun attach(q: Question) {
+        show()
+        sizeWindow()
+        val draft = journal.entries(true).firstOrNull { it.question == q.id }
+        edit(draft ?: journal.newPage(level, q.id))
+    }
+
+    private fun journalIndex() {
+        start("自分のページ") { resumePage() }
+        add(text("書いた内容はこの端末だけに保存します。ほかの人には届きません。", 15))
+        add(button("新しく書く", true) { edit(journal.newPage(level)) })
+        val progress = ProgressStore(context)
+        val learned = progress.allStates().keys
+        if (learned.isNotEmpty()) {
+            add(button("学んだ問題を貼る") { picker(learned) })
+            val used = progress.usedIds()
+            if (used.isNotEmpty()) add(button("暮らしで使えた記録") { picker(used) })
+        }
+        for (draft in listOf(true, false)) {
+            val entries = journal.entries(draft)
+            if (entries.isNotEmpty()) add(text(if (draft) "下書き" else "私の記録", 20))
+            entries.forEach { entry ->
+                val preview = entry.body.ifBlank { Questions.byId(entry.question)?.prompt.orEmpty() }.take(30)
+                add(button(entry.heading + "　" + stamp(entry) + "\n" + preview) {
+                    if (draft) edit(entry) else readEntry(entry)
+                })
+            }
+        }
+    }
+
+    private fun picker(ids: Set<String>, genre: String? = null) {
+        start(genre ?: "分野を選ぶ") { if (genre == null) journalIndex() else picker(ids) }
+        val groups = ids.mapNotNull(Questions::byId).groupBy { it.category }
+        if (genre == null) groups.forEach { (category, rows) ->
+            add(button("$category　${rows.size}問") { picker(ids, category) })
+        } else groups[genre].orEmpty().forEach { q ->
+            add(button(q.scene) { attach(q) })
+        }
+        add(button("自分のページへ") { journalIndex() })
+    }
+
+    private fun clipping(id: String) {
+        if (id.isEmpty()) return
+        val q = Questions.byId(id)
+        if (q == null) {
+            add(text("この問題の収録は終了しました。"))
+            return
+        }
+        add(text("切り抜き　" + q.category, 15))
+        if (q.figure.isNotEmpty()) add(SignView(context, q.figure), dp(90))
+        add(text(q.prompt))
+        val answer = if (q.type == QType.CARD) q.cardBack else q.choices[q.answerIndex]
+        add(text("答え　$answer", 17, hex(Writer.M.ink)))
+        add(text(q.explanation, 15))
+        if (id in ProgressStore(context).usedIds()) add(text("暮らしで使えた　✓"))
+    }
+
+    private fun readEntry(entry: JournalEntry) {
+        start(entry.heading) { journalIndex() }
+        add(text(stamp(entry), 14))
+        clipping(entry.question)
+        add(text(entry.body, 18, hex(entry.pen.ink), entry.pen))
+        add(text("― " + entry.name.ifBlank { "匿名" }, 15, hex(entry.pen.ink)))
+        val draft = journal.entries(true).find { it.id == entry.id }
+        add(button(if (draft == null) "編集する" else "下書きを再開") { edit(draft ?: entry) })
+        add(button("記録を削除") { confirmDelete(entry, false) })
+        add(button("自分のページへ") { journalIndex() })
+    }
+
+    private fun confirmDelete(entry: JournalEntry, draft: Boolean) {
+        fun cancel() { if (draft) edit(entry) else readEntry(entry) }
+        start(if (draft) "下書きを破棄しますか？" else "この記録と下書きを削除しますか？") { cancel() }
+        add(text(stamp(entry) + "\n" + entry.body.take(80)))
+        add(text("学習履歴は残ります。削除した内容は戻せません。", 15))
+        add(button("キャンセル", true) { cancel() })
+        add(button("削除する") {
+            journal.delete(entry.id, draft)
+            journalIndex()
+        })
+    }
+
+    private fun edit(initial: JournalEntry) {
+        start(if (initial.farewell) "次の誰かへ" else "書き込み") { journalIndex() }
+        add(text("この端末だけに保存。入力中は下書きが残ります。", 14))
+        if (initial.farewell) add(text("最初のページを見つけた日の自分に、どんな言葉をかけたい？"))
+        clipping(initial.question)
+        var entry = initial
+        fun update(value: JournalEntry) {
+            entry = value
+            journal.draft(value)
+        }
+        fun field(label: String, value: String, max: Int, change: (String) -> Unit): EditText {
+            val control = EditText(context).apply {
+                hint = label
+                setHintTextColor(hex("#625544"))
+                setTextColor(dark)
+                setText(value)
+                minHeight = dp(52)
+                setBackgroundColor(hex("#F7E9C2"))
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                filters = arrayOf(android.text.InputFilter.LengthFilter(max))
+                doAfterTextChanged { change(it.toString()) }
+            }
+            add(control)
+            return control
+        }
+        field("署名（任意・20文字まで）", entry.name, 20) { update(entry.copy(name = it)) }.setSingleLine()
+        val body = field("本文（2000文字まで）", entry.body, 2000) { update(entry.copy(body = it)) }
+        body.minLines = 4
+        body.gravity = Gravity.TOP
+        body.setTextColor(hex(entry.pen.ink))
+        val pens = Writer.entries.take(5)
+        add(text("筆記用具", 15))
+        val selector = RadioGroup(context)
+        pens.forEach { pen ->
+            val radio = RadioButton(context).apply {
+                id = View.generateViewId()
+                text = pen.tool
+                setTextColor(hex(pen.ink))
+                buttonTintList = android.content.res.ColorStateList.valueOf(dark)
+                minHeight = dp(48)
+                isChecked = entry.pen == pen
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) {
+                        update(entry.copy(pen = pen))
+                        body.setTextColor(hex(pen.ink))
+                    }
+                }
+            }
+            selector.addView(radio)
+        }
+        add(selector)
+        add(button("記録を保存", true) {
+            if (entry.body.isBlank() && entry.question.isEmpty()) body.error = "本文を入力してください"
+            else {
+                journal.save(entry)
+                readEntry(entry)
+            }
+        })
+        add(button("下書きを保存して戻る") { update(entry); journalIndex() })
+        add(button("下書きを破棄") { confirmDelete(entry, true) })
+    }
+
+    private fun sizeWindow() {
+        window?.setLayout(minOf(context.resources.displayMetrics.widthPixels - dp(16), dp(560)), MATCH_PARENT)
+    }
+
     fun open(target: String? = null) {
         show()
-        window?.setLayout(minOf(context.resources.displayMetrics.widthPixels - dp(16), dp(560)), MATCH_PARENT)
+        sizeWindow()
         val id = if (book.seen.isEmpty()) "cover" else target ?: book.last
         page(pages.find { it.id == id } ?: pages.first())
     }
@@ -98,6 +251,10 @@ internal class NotebookScreen(
             if (author == Writer.S) paint.textSkewX = -.08f
         }
     private fun start(title: String, back: () -> Unit = { dismiss() }) {
+        currentFocus?.let {
+            context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(it.windowToken, 0)
+        }
         goBack = back
         turn = null
         sheet.removeAllViews()
