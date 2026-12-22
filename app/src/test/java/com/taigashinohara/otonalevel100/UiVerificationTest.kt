@@ -99,11 +99,19 @@ class UiVerificationTest {
         assertTrue(visible(first.scene))
         assertFalse(visible(first.explanation))
         val xp = store.xp
-        click(a, "思い出してから答えを見る")
-        assertTrue(visible(first.explanation))
+        assertFalse(visible(first.recallHint))
+        click(a, "ヒント")
+        assertTrue(visible(first.recallHint))
+        assertFalse(visible(first.applicationAnswer))
+        click(a, "答え合わせ")
+        assertTrue(visible(first.everydayUse))
+        assertFalse(visible(first.recallHint))
+        click(a, "言えた")
+        assertEquals(today + 1, store.recallDay(first.id))
         click(a, "次の場面へ")
         assertFalse(visible(first.explanation))
-        click(a, "思い出してから答えを見る")
+        assertFalse(visible(first.everydayUse))
+        click(a, "答え合わせ")
         val trade = Questions.byId("econ4")!!
         assertTrue(visible(trade.applicationAnswer))
         assertFalse(visible(trade.explanation))
@@ -112,6 +120,11 @@ class UiVerificationTest {
         assertTrue(allViews(dialog.window!!.decorView).filterIsInstance<TextView>().any { it.text == trade.explanation })
         pressInNotice("場面に戻る")
         assertTrue(visible(trade.applicationAnswer))
+        click(a, "まだだった")
+        assertEquals(today + 1, store.recallDay(trade.id))
+        click(a, "言えた")
+        assertEquals(today + 7, store.recallDay(trade.id))
+        assertTrue(store.usedIds().isEmpty())
         click(a, "学習を終える")
         click(a, "使った場面を探す")
         pressInNotice("経済・ニュース　1問")
@@ -124,6 +137,21 @@ class UiVerificationTest {
         click(a, "使えた記録を取り消す")
         assertTrue(store.usedIds().isEmpty())
         assertEquals(xp, store.xp)
+    }
+
+    @Test fun dueScenesComeFirstWithoutChangingQuizProgress() {
+        val store = ProgressStore(launch())
+        val items = Questions.pool.take(4)
+        val day = 30000L
+        store.planRecall(items[0].id, day, true)
+        store.planRecall(items[1].id, day, false)
+        assertEquals(items.drop(2), store.recallOrder(items, day).take(2))
+        assertEquals(items[1], store.recallOrder(items, day + 1).first())
+        assertEquals(items[1], store.recallOrder(items, day + 7).first())
+        store.planRecall(items[1].id, day + 7, true)
+        assertEquals(items[0], store.recallOrder(items, day + 7).first())
+        assertTrue(store.allStates().isEmpty())
+        assertTrue(store.usedIds().isEmpty())
     }
 
     private fun launch(): MainActivity {

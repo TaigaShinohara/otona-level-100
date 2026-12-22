@@ -455,6 +455,12 @@ class QuestionsTest {
     @Test fun choicesAndExplanationsCoverTheEntirePool() {
         assertEquals(588, Questions.pool.size)
         assertEquals(588, Questions.pool.map { it.scene }.distinct().size)
+        assertEquals(588, Questions.pool.map { it.recallHint }.distinct().size)
+        assertEquals(588, Questions.pool.map { it.everydayUse }.distinct().size)
+        Questions.pool.forEach { q ->
+            assertTrue(q.id, q.recallHint.isNotBlank() && q.everydayUse.isNotBlank())
+            assertFalse(q.id, q.recallHint.contains(q.applicationAnswer))
+        }
         assertEquals("20億円の貿易赤字（50−70＝−20）", Questions.byId("econ4")!!.applicationAnswer)
         Questions.pool.forEach { q ->
             assertTrue(q.id, q.scene.endsWith("？") && q.applicationAnswer.isNotBlank())

@@ -17,6 +17,29 @@ class ProgressStore(context: Context) {
         prefs.edit { putStringSet("used_in_life", if (id in ids) ids - id else ids + id) }
     }
 
+    // Optional recall of a different situation. Never alters quiz XP or graduation.
+    fun recallDay(id: String) = prefs.getLong("recall_$id", 0L)
+
+    fun planRecall(id: String, today: Long, independently: Boolean) {
+        prefs.edit { putLong("recall_$id", today + if (independently) 7 else 1) }
+    }
+
+    fun recallOrder(items: List<Question>, today: Long): List<Question> {
+        if (items.isEmpty()) return emptyList()
+        val start = Math.floorMod(today, items.size.toLong()).toInt()
+        val rotated = items.drop(start) + items.take(start)
+        // Read each date only once. Equal dates keep the daily rotation.
+        val dates = rotated.associate { it.id to recallDay(it.id) }
+        return rotated.sortedBy { q ->
+            val due = dates.getValue(q.id)
+            when {
+                due == 0L -> today
+                due <= today -> due - 1
+                else -> due
+            }
+        }
+    }
+
     var xp: Int
         get() = prefs.getInt("xp", 0)
         set(v) = prefs.edit().putInt("xp", v).apply()
