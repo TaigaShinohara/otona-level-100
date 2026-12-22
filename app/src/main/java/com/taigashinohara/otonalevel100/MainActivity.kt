@@ -288,6 +288,8 @@ class MainActivity : ComponentActivity() {
         // Start sound decoding after the first frame. Early taps can still initialise it.
         root.postOnAnimation { root.post { if (!isDestroyed) Sounds.load(applicationContext) } }
 
+        book.visited(ProgressStore.today())
+        book.used(store.usedIds().size)
         val saved = store.loadSession()
         if (saved != null && saved.items.isNotEmpty()) {
             restoreSession(saved)
@@ -516,6 +518,42 @@ class MainActivity : ComponentActivity() {
         gravity = Gravity.CENTER
     }
 
+    private val book by lazy { NotebookStore(this) }
+
+    private fun notebookButton(target: (() -> String?)? = null, label: String? = null): Button {
+        fun title() = label ?: when {
+            book.seen.isEmpty() -> "落としもの　らくがきちょうを開く"
+            book.available(currentLevel()).any { it.id !in book.seen } -> "らくがきちょう　新しい書き込み"
+            else -> "らくがきちょう　続きから読む"
+        }
+        lateinit var entry: Button
+        val decorated = label == null || label == "仲間の最後のページを開く"
+        fun refresh() {
+            if (!decorated) return
+            entry.text = title()
+            val unread = book.available(currentLevel()).any { it.id !in book.seen }
+            val icon = BookIcon(unread).apply { setBounds(0, 0, dp(42), dp(42)) }
+            entry.setCompoundDrawablesRelative(icon, null, null, null)
+        }
+        entry = secondaryButton(title()) {
+            val next = target?.invoke() ?: book.suggestion(currentLevel())?.id
+            val practice: ((Boolean) -> Unit)? = if (store.loadSession()?.counted == false) null else { short ->
+                if (short) requestSession(0, size = 3) else showScreen(1)
+            }
+            NotebookScreen(this, book, currentLevel(), practice).apply {
+                setOnDismissListener { refresh() }
+                open(next)
+            }
+        }
+        if (decorated) {
+            entry.compoundDrawablePadding = dp(8)
+            entry.setTextColor(Park.TEAL)
+            entry.background = pressable(solid(hex("#F6E3AF"), 6, Park.TEAL, 2), solid(Park.MUSTARD, 6))
+            refresh()
+        }
+        return entry
+    }
+
     private fun showHome() {
         enter(World.TONIC)
         val xp = store.xp
@@ -540,7 +578,14 @@ class MainActivity : ComponentActivity() {
                 breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
             }
         }, matchWrap())
-        main.addView(voice(if (firstVisit) "大人になりたい？ 夢の遊園地から出てみせてよ。" else warden.home))
+        main.addView(voice(when {
+            firstVisit -> "大人になりたい？ 夢の遊園地から出てみせてよ。"
+            book.seen.isEmpty() -> warden.home
+            warden == Warden.ALERT -> "キミ、最近……誰かと話してる？"
+            warden == Warden.TEMPT -> "そのノートと、この特別なお菓子、交換しない？"
+            warden == Warden.FRACTURE -> "誰だ……誰がお前にそんなことを教えた？"
+            else -> warden.home
+        }))
         val states = store.allStates()
         if (saved == null || saved.counted) {
             val first = dailySet(today, states, reviewQueue(today, states), 5).first()
@@ -566,12 +611,13 @@ class MainActivity : ComponentActivity() {
         }
 
         val rest = column(bottom = 20)
+        if (store.notebookFound) rest.addView(notebookButton(), matchWrap(6))
         if (level < LevelSystem.MAX_LEVEL) {
             rest.addView(label("正解を重ねてLv.100になると、管理人はあなたを大人として扱います。間違えてもレベルは下がりません。", sizeSmall, look.sub))
         }
         rest.addView(secondaryButton("夢の遊園地の掟") {
-            notice("夢の遊園地の掟", "この園の管理人は、あなたを永遠に子供のまま閉じ込めたい。薬売りも占い師も、観覧車の影も大口の門も、同じフクロウの変装です。") { close ->
-                addView(label("一　求められた試練は拒めない。\n二　採点と記録には手を出せない。\n三　Lv.100の大人は閉じ込められない。以後は必ず敬語で接すること。", sizeBody, look.text, bodyLeading = true))
+            notice("夢の遊園地の掟", "入園したら、まずは今日の問題へ。短いセットや好きなジャンルからも始められます。") { close ->
+                addView(label("一　初めての問題や期限が来た復習に正解すると加点。\n二　間違えてもレベルは下がりません。\n三　Lv.100で大人として認定。", sizeBody, look.text, bodyLeading = true))
                 if (warden == Warden.DEFEATED) {
                     addView(verdict(), matchWrap(10))
                     addView(voice(Warden.SURRENDER), matchWrap(6))
@@ -877,13 +923,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun persistSession() {
+    private fun persistSession(completed: Boolean = false) {
         store.saveSession(
             ProgressStore.SavedSession(
                 sItems.map { ProgressStore.SavedItem(it.q.id, it.order) },
                 sIndex, sCorrect, sXp, sStreak, sStartXp, sMode, sAnswered, sChosen, sCounted,
                 sStartGrads, sResults.concatToString(), startLevel = sStartLevel, cardRevealed = sCardRevealed
-            )
+            ), completed
         )
     }
 
@@ -1457,6 +1503,7 @@ class MainActivity : ComponentActivity() {
         } else {
             sStreak = 0
         }
+        book.answer(q, correct, before, sStreak, message != null, store.totalAnswered, store.totalCorrect, sMode)
         if (correct && (isConfirmation || (isReview && before.streak == 0))) {
             return "今度は思い出せた！"
         }
@@ -1516,6 +1563,12 @@ class MainActivity : ComponentActivity() {
             val prefix = if (reference.isSource) "出典" else "関連資料"
             notice("解説", q.explanation) { close ->
                 addView(applicationCards(listOf(q)), matchWrap(12))
+                if (store.notebookFound) addView(notebookButton({
+                    book.genreTip(q.category, currentLevel())
+                }, "仲間の攻略メモ"), matchWrap(8))
+                if (store.notebookFound) addView(quietButton("自分のページに貼る") {
+                    NotebookScreen(this@MainActivity, book, currentLevel()).attach(q)
+                })
                 if (!reference.isSource) addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
                 addView(secondaryButton("${prefix}を開く　${reference.title}") {
                     try {
@@ -1665,6 +1718,7 @@ class MainActivity : ComponentActivity() {
                 lateinit var record: Button
                 record = quietButton(useLabel()) {
                     store.toggleUsed(q.id)
+                    book.used(store.usedIds().size)
                     tally.text = usedCountLabel(store.usedIds().size)
                     record.text = useLabel()
                 }
@@ -1706,12 +1760,9 @@ class MainActivity : ComponentActivity() {
         backToHome.isEnabled = true
         val justFinished = !sCounted
         if (!sCounted) {
-            if (sMode == 0 && sResults.any { it == '1' || it == '0' }) {
-                store.sessionsDone += 1
-                store.lastDailyDay = ProgressStore.today()
-            }
+            book.finish(sResults.concatToString(), sMode == 0)
             sCounted = true
-            persistSession()
+            persistSession(completed = true)
         }
         enter(World.GATE)
         selectTab(when (Look.worldForMode(sMode)) { World.FORTUNE -> 1; World.WHEEL -> 2; else -> 0 })
@@ -1760,6 +1811,12 @@ class MainActivity : ComponentActivity() {
         }
         val afterGrads = currentGradsSnapshot()
         val rest = column(top = 14, bottom = 20)
+        if (store.notebookFound) {
+            if (book.seen.isEmpty() && newLevel < 100)
+                rest.addView(voice("そんならくがきちょう、放っておけば？"))
+            if (escaped) main.addView(notebookButton({ "win" }, "仲間の最後のページを開く"), matchWrap(8))
+            else rest.addView(notebookButton(), matchWrap(6))
+        }
         val recap = learningRecap(sItems.map { it.q }, sResults)
         if (recap.isNotEmpty()) {
             rest.addView(heading("今日のおさらい", look.accent))
@@ -1995,6 +2052,9 @@ class MainActivity : ComponentActivity() {
             }
             rest.addView(label("予定日より前の正解は、卒業までの回数に含みません。", sizeSmall, look.sub), matchWrap(10))
         }
+        if (store.notebookFound) rest.addView(notebookButton({
+            book.available(level).lastOrNull { it.section == "覚える工夫" }?.id
+        }, "仲間の覚え方を読む"), matchWrap(8))
         rest.addView(label(help, if (weak.isEmpty()) sizeBody else sizeSmall, look.sub, bodyLeading = true),
             matchWrap(if (weak.isEmpty()) 4 else 16))
         setPage(HeroPage(this, hero, main, rest).apply {
@@ -2046,6 +2106,9 @@ class MainActivity : ComponentActivity() {
                 addView(quietButton("キャンセル") { close() }, matchWrap(4))
             }
         }, matchWrap(4))
+        if (store.notebookFound) main.addView(notebookButton({
+            book.genreTip(Questions.categories[pickedGenre], level)
+        }, "この分野の仲間のメモ"), matchWrap(4))
         setPage(HeroPage(this, hero, main, null).apply { minHero = 0.6f }, hero, start)
     }
 
