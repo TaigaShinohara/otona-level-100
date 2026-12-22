@@ -31,7 +31,7 @@ internal object Notebook {
                 reply = Writer.R to "あの鳥のヒゲを描いたのは俺。消すなよ。"),
             Leaf("promise", "序章", "約束", Writer.X,
                 "門の前で途方に暮れたら、ここへ戻っておいで。\n\n答えを一つ覚えた人は、次の誰かに覚え方を残す。それがこの帳面の約束。")
-        ) + scraps + genrePages + conversations + doodles
+        ) + story + ending + scraps + genrePages + conversations + doodles + finds
     }
 }
 
@@ -76,7 +76,6 @@ internal class NotebookStore(context: Context) {
             val key = "count-${field.key}"
             val count = prefs.getInt(key, 0) + 1
             prefs.edit { putInt(key, count) }
-            events += "try-${field.key}"
             if (count >= 2) events += "repeat-${field.key}"
             if (count >= 10) events += "focus"
         }
@@ -117,7 +116,9 @@ internal class NotebookStore(context: Context) {
 
     fun suggestion(level: Int): Leaf? {
         val unread = available(level).filterNot { it.id in seen }
-        if ("secret" !in seen) return unread.firstOrNull()
+        if ("promise" !in seen) return unread.firstOrNull()
+        if (level == 100) unread.firstOrNull { it.section == "終章" }?.let { return it }
+        if (last == "found") unread.firstOrNull { it.id == "decoy" }?.let { return it }
         val fresh = ids("fresh")
         return unread.firstOrNull { it.event in fresh } ?: unread.firstOrNull()
     }

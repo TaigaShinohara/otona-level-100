@@ -1,5 +1,6 @@
 package com.taigashinohara.otonalevel100
 
+import androidx.core.graphics.withTranslation
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -36,7 +37,7 @@ internal class Sheet(context: Context) : LinearLayout(context) {
 }
 
 /** Crayon sun, an owl with a moustache and the ticket tucked in the cover. */
-internal class Scribble(context: Context, private val sun: Boolean) : View(context) {
+internal class Scribble @JvmOverloads constructor(context: Context, private val sun: Boolean = false) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -86,4 +87,34 @@ internal class Scribble(context: Context, private val sun: Boolean) : View(conte
         c.drawText("No. 017", 178f, 111f, p)
         p.style = Paint.Style.STROKE
     }
+}
+
+/** A pocket-sized copy of the book. The loose red slip means unread mail. */
+internal class BookIcon(private val unread: Boolean) : android.graphics.drawable.Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val star = Path().apply {
+        moveTo(23f, 15f); lineTo(26f, 22f); lineTo(34f, 23f); lineTo(28f, 28f)
+        lineTo(30f, 35f); lineTo(23f, 31f); lineTo(16f, 35f); lineTo(18f, 28f)
+        lineTo(12f, 23f); lineTo(20f, 22f); close()
+    }
+    override fun draw(c: Canvas) = c.withTranslation(bounds.left.toFloat(), bounds.top.toFloat()) {
+        c.scale(bounds.width()/48f, bounds.height()/48f)
+        c.rotate(-9f,24f,24f)
+        p.color = hex("#143F45")
+        c.drawRoundRect(4f,5f,39f,45f,4f,4f,p)
+        p.color = hex("#FFF5D9")
+        c.drawRoundRect(7f,7f,37f,43f,3f,3f,p)
+        p.color = hex("#217573")
+        c.drawRect(9f,7f,36f,40f,p)
+        p.color = hex("#E6AF43")
+        c.drawPath(star,p)
+        if (unread) {
+            p.color = hex("#BC3721")
+            c.drawRect(30f,11f,47f,20f,p)
+        }
+    }
+    override fun setAlpha(alpha: Int) { p.alpha = alpha }
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { p.colorFilter = colorFilter }
+    @Deprecated("Required by Drawable")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }

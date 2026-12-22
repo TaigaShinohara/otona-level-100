@@ -527,15 +527,29 @@ class MainActivity : ComponentActivity() {
             else -> "らくがきちょう　続きから読む"
         }
         lateinit var entry: Button
+        val decorated = label == null || label == "仲間の最後のページを開く"
+        fun refresh() {
+            if (!decorated) return
+            entry.text = title()
+            val unread = book.available(currentLevel()).any { it.id !in book.seen }
+            val icon = BookIcon(unread).apply { setBounds(0, 0, dp(42), dp(42)) }
+            entry.setCompoundDrawablesRelative(icon, null, null, null)
+        }
         entry = secondaryButton(title()) {
             val next = target?.invoke() ?: book.suggestion(currentLevel())?.id
             val practice: ((Boolean) -> Unit)? = if (store.loadSession()?.counted == false) null else { short ->
                 if (short) requestSession(0, size = 3) else showScreen(1)
             }
             NotebookScreen(this, book, currentLevel(), practice).apply {
-                setOnDismissListener { entry.text = title() }
+                setOnDismissListener { refresh() }
                 open(next)
             }
+        }
+        if (decorated) {
+            entry.compoundDrawablePadding = dp(8)
+            entry.setTextColor(Park.TEAL)
+            entry.background = pressable(solid(hex("#F6E3AF"), 6, Park.TEAL, 2), solid(Park.MUSTARD, 6))
+            refresh()
         }
         return entry
     }
@@ -564,7 +578,14 @@ class MainActivity : ComponentActivity() {
                 breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
             }
         }, matchWrap())
-        main.addView(voice(if (firstVisit) "大人になりたい？ 夢の遊園地から出てみせてよ。" else warden.home))
+        main.addView(voice(when {
+            firstVisit -> "大人になりたい？ 夢の遊園地から出てみせてよ。"
+            book.seen.isEmpty() -> warden.home
+            warden == Warden.ALERT -> "キミ、最近……誰かと話してる？"
+            warden == Warden.TEMPT -> "そのノートと、この特別なお菓子、交換しない？"
+            warden == Warden.FRACTURE -> "誰だ……誰がお前にそんなことを教えた？"
+            else -> warden.home
+        }))
         val states = store.allStates()
         if (saved == null || saved.counted) {
             val first = dailySet(today, states, reviewQueue(today, states), 5).first()
@@ -1793,7 +1814,8 @@ class MainActivity : ComponentActivity() {
         if (store.notebookFound) {
             if (book.seen.isEmpty() && newLevel < 100)
                 rest.addView(voice("そんならくがきちょう、放っておけば？"))
-            rest.addView(notebookButton(), matchWrap(6))
+            if (escaped) main.addView(notebookButton({ "win" }, "仲間の最後のページを開く"), matchWrap(8))
+            else rest.addView(notebookButton(), matchWrap(6))
         }
         val recap = learningRecap(sItems.map { it.q }, sResults)
         if (recap.isNotEmpty()) {

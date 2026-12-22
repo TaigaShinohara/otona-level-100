@@ -49,3 +49,7 @@ ElevenLabsのフロー「オトナレベル100 効果音（優先1）」（`IIex
 | 18 Lv.100到達 | 一度だけの到達。いまは9番と11番 | 3.5秒 | Grand but gentle finale in A major, old fairground music box melody blooming into vibraphone, celesta and warm strings, resolving on a long shimmering chord, no drums, no synth |
 
 間違い、とばす、タブの切り替え、お知らせには、音を足さない。
+
+## らくがきちょう
+
+上記13種に加え、帳面専用にローカル合成した5種の短いWAVを同梱する。表紙（book_cover）、紙をめくる音（book_paper）、鉛筆（book_pencil）、しおり（book_peel）、最後の白紙を通る風（book_wind）。既存の再生・消音制御を通す。音を聞かなくても本文と操作だけで進める。

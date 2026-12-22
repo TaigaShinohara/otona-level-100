@@ -15,6 +15,10 @@ import org.robolectric.annotation.Config
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w360dp-h720dp-xhdpi")
 class NotebookTest {
+    @org.junit.Before fun stopAnimations() {
+        android.provider.Settings.Global.putFloat(app.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+    }
     private val app get() = RuntimeEnvironment.getApplication()
 
     @Test fun countSetsAcrossModesWithoutChangingDailyHistory() {
@@ -80,7 +84,7 @@ class NotebookTest {
 
     private fun capture(dialog: NotebookScreen, name: String) {
         val root = dialog.window!!.decorView
-        val w = dialog.context.resources.displayMetrics.widthPixels
+        val w = minOf(dialog.window!!.attributes.width,dialog.context.resources.displayMetrics.widthPixels)
         val h = dialog.context.resources.displayMetrics.heightPixels
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
@@ -133,6 +137,103 @@ class NotebookTest {
         assertTrue(journal.entries().isEmpty())
         assertTrue(q.id in progress.usedIds())
         dialog.dismiss()
+    }
+
+    @Test fun allPagesReachableAndRevealInOrder() {
+        val all = Notebook.pages
+        assertEquals(200, all.size)
+        assertEquals(all.size, all.map { it.id }.distinct().size)
+        assertTrue(all.none { it.title.isBlank() || it.body.isBlank() })
+        val b = NotebookStore(app)
+        b.unlock(all.mapNotNull { it.event }.toSet())
+        assertFalse(b.available(10).any { it.id == "warning" })
+        assertTrue(b.available(11).any { it.id == "warning" })
+        assertFalse(b.available(61).any { it.id == "found" })
+        b.read("switch")
+        assertFalse(b.available(60).any { it.id == "found" })
+        assertTrue(b.available(61).any { it.id == "found" })
+        assertFalse(b.available(61).any { it.id == "decoy" })
+        b.read("found")
+        b.read("decoy")
+        assertTrue(b.available(61).any { it.id == "threading" })
+        assertFalse(b.available(99).any { it.id == "win" })
+        assertEquals(Writer.entries.toSet(), ending.take(6).map { it.author }.toSet())
+        assertEquals(200,b.available(100).size)
+    }
+
+    @Test fun redInkAndFarewellKeepPrivatePagesIntact() {
+        val host = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val book = NotebookStore(host)
+        val journal = JournalStore(host)
+        val note = journal.newPage(56).copy(body="変更しない")
+        journal.save(note)
+        book.read("switch")
+        val dialog = NotebookScreen(host,book,100)
+        dialog.open("found")
+        capture(dialog,"red")
+        fun tap(title: String) {
+            views(dialog.window!!.decorView).filterIsInstance<TextView>().first { it.text == title }.performClick()
+        }
+        tap("次の頁")
+        assertEquals("decoy",book.last)
+        capture(dialog,"decoy")
+        assertEquals(note,journal.entries().single())
+        dialog.dismiss()
+        val last = NotebookScreen(host,book,100)
+        last.open("win")
+        repeat(6) {
+            views(last.window!!.decorView).filterIsInstance<TextView>().first { it.text == "次の頁" }.performClick()
+        }
+        assertEquals("blank",book.last)
+        capture(last,"blank")
+        views(last.window!!.decorView).filterIsInstance<TextView>().first { it.text == "書かずに閉じる" }.performClick()
+        assertFalse(last.isShowing)
+        assertEquals(note,journal.entries().single())
+    }
+
+    @Test @Config(qualifiers = "w800dp-h1100dp-night-xhdpi")
+    fun tabletPage() {
+        val host = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val dialog = NotebookScreen(host,NotebookStore(host),100)
+        dialog.open("win")
+        capture(dialog,"tablet")
+        dialog.dismiss()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp-night-xhdpi")
+    fun largeTextStillScrollsToNavigation() {
+        val previous = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+            val dialog = NotebookScreen(host,NotebookStore(host),5)
+            dialog.open()
+            capture(dialog,"large")
+            val all = views(dialog.window!!.decorView)
+            assertTrue(all.filterIsInstance<android.widget.ScrollView>().single().canScrollVertically(1))
+            assertTrue(all.filterIsInstance<TextView>().filter { it.text == "閉じる" || it.text == "表紙をめくる" }.all { it.height > 0 })
+            dialog.dismiss()
+        } finally { RuntimeEnvironment.setFontScale(previous) }
+    }
+
+    @Test fun openGenreDirectlyAndReturnToPreviousPage() {
+        val host = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val book = NotebookStore(host)
+        val target = requireNotNull(book.genreTip(Questions.categories.first(), 5))
+        val first = NotebookScreen(host, book, 5)
+        first.open(target)
+        assertEquals(target, book.last)
+        first.dismiss()
+        val next = NotebookScreen(host, book, 5)
+        next.open(book.suggestion(5)?.id)
+        assertEquals("cover", book.last)
+        fun tap(prefix: String) {
+            views(next.window!!.decorView).filterIsInstance<TextView>().first { it.text.startsWith(prefix) }.performClick()
+        }
+        tap("もくじ")
+        tap("前回の頁")
+        assertEquals(target, book.last)
+        next.dismiss()
     }
 
     @Test fun discoverAndRead() {

@@ -3,7 +3,7 @@ package com.taigashinohara.otonalevel100
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
@@ -31,6 +31,7 @@ internal class NotebookScreen(
     private val density = context.resources.displayMetrics.density
     private fun dp(n: Int) = (n * density).toInt()
     private val pages get() = book.available(level)
+    private val previousPage = book.last
     private var current: String? = null
     private var goBack: () -> Unit = { dismiss() }
     private var turn: ((Int) -> Unit)? = null
@@ -39,7 +40,8 @@ internal class NotebookScreen(
 
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+        @Suppress("DEPRECATION")
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -51,6 +53,15 @@ internal class NotebookScreen(
         top.addView(button("しおり") { index(true) }, weight())
         top.addView(button("自分") { journalIndex() }, weight())
         top.addView(button("閉じる") { dismiss() }, weight())
+        for (i in 0 until top.childCount) {
+            val tab = top.getChildAt(i) as Button
+            tab.setTextColor(if (i == 3) paper else dark)
+            tab.background = GradientDrawable().apply {
+                cornerRadius = dp(5).toFloat()
+                setColor(listOf(hex("#F4D78A"),hex("#C6DCC4"),hex("#ECA583"),dark)[i])
+            }
+            (tab.layoutParams as LinearLayout.LayoutParams).setMargins(dp(1),0,dp(1),dp(3))
+        }
         layout.addView(top)
         sheet.setPadding(dp(34), dp(16), dp(16), dp(26))
         scroll.addView(sheet)
@@ -200,6 +211,7 @@ internal class NotebookScreen(
             if (entry.body.isBlank() && entry.question.isEmpty()) body.error = "本文を入力してください"
             else {
                 journal.save(entry)
+                Sounds.play(context, Sfx.PENCIL, .48f)
                 readEntry(entry)
             }
         })
@@ -214,7 +226,9 @@ internal class NotebookScreen(
     fun open(target: String? = null) {
         show()
         sizeWindow()
-        val id = if (book.seen.isEmpty()) "cover" else target ?: book.last
+        val first = book.seen.isEmpty()
+        val id = target ?: book.last ?: "cover"
+        Sounds.play(context, if (first) Sfx.COVER else Sfx.PAPER, .5f)
         page(pages.find { it.id == id } ?: pages.first())
     }
 
@@ -222,6 +236,7 @@ internal class NotebookScreen(
     private fun button(title: String, primary: Boolean = false, action: () -> Unit) =
         Button(context).apply {
             text = title
+            isSoundEffectsEnabled = false
             textSize = 15f
             typeface = type.words(World.TONIC)
             isAllCaps = false
@@ -255,23 +270,37 @@ internal class NotebookScreen(
             context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                 ?.hideSoftInputFromWindow(it.windowToken, 0)
         }
+        sheet.animate().cancel()
+        sheet.translationX = 0f
         goBack = back
         turn = null
         sheet.removeAllViews()
         scroll.scrollTo(0,0)
         ViewCompat.setAccessibilityPaneTitle(sheet, title)
-        add(text(title, 23).apply { ViewCompat.setAccessibilityHeading(this, true) })
+        add(text(title, 23).apply {
+            breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+            ViewCompat.setAccessibilityHeading(this, true)
+        })
     }
-    private fun index(stars: Boolean = false) {
-        start(if (stars) "しおり" else "もくじ") { resumePage() }
+    private fun index(stars: Boolean = false, selected: String? = null) {
+        start(selected ?: if (stars) "しおり" else "もくじ") { if (selected == null) resumePage() else index() }
         add(button("続きから読む") { resumePage() })
+        if (!stars && selected == null) pages.find { it.id == previousPage && it.id != current }?.let { previous ->
+            add(button("前回の頁　" + previous.title) { page(previous) })
+        }
         if (!stars) pages.firstOrNull { it.id !in book.seen }?.let { unread ->
             add(button("未読へ　" + unread.title, true) { page(unread) })
         }
-        val shown = pages.filter { !stars || it.id in book.stars }
+        val shown = pages.filter { (!stars || it.id in book.stars) && (selected == null || it.section == selected) }
         if (shown.isEmpty()) add(text("気になるページの「しおりを挟む」を押すと、ここに残せます。"))
         for ((section, group) in shown.groupBy { it.section }) {
-            add(text(section, 19))
+            if (!stars && selected == null) {
+                val mark = if (group.any { it.id !in book.seen }) "　● 未読" else ""
+                val heading = if (section.startsWith("第")) "　" + group.first().title else ""
+                add(button(section + heading + mark) { index(selected = section) })
+                continue
+            }
+            if (stars) add(text(section, 19))
             for (leaf in group) {
                 val mark = if (leaf.id in book.seen) "" else "未読　"
                 add(button(mark + leaf.title) { page(leaf) })
@@ -284,16 +313,41 @@ internal class NotebookScreen(
 
     private fun page(leaf: Leaf) {
         current = leaf.id
+        val fresh = leaf.id !in book.seen
         book.read(leaf.id)
         start(leaf.title)
         val list = pages
         val pos = list.indexOf(leaf)
         val cover = leaf.id == "cover"
+        if (cover) {
+            add(text("遊 園 地 備 品　／　No. 001", 14, hex(Writer.R.ink)).apply {
+                gravity = Gravity.CENTER
+            })
+        }
         if (cover || leaf.id == "sun") add(Scribble(context, !cover), dp(148))
-        add(text(leaf.body, 18, hex(leaf.author.ink), leaf.author))
-        add(text("― " + leaf.author.sign, 15, hex(leaf.author.ink), leaf.author).apply { gravity = Gravity.END })
+        if (leaf.id == "found") {
+            add(text(leaf.body, 30, hex(Writer.R.ink), Writer.R).apply {
+                gravity = Gravity.CENTER
+                setPadding(0,dp(40),0,dp(40))
+            })
+            add(text("― 管理人の筆跡。表紙の写し", 15))
+            if (fresh) Sounds.play(context, Sfx.PENCIL, .65f, .72f)
+        } else {
+            add(text(leaf.body, 18, hex(leaf.author.ink), leaf.author))
+            add(text("― " + leaf.author.sign + "　·　" + leaf.author.tool, 15, hex(leaf.author.ink), leaf.author).apply { gravity = Gravity.END })
+        }
+        if (leaf.id == "blank") {
+            add(text("書いた言葉はこの端末だけに残ります。",15))
+            add(button("白紙に書き残す", true) {
+                edit(journal.entries(true).firstOrNull { it.farewell } ?: journal.newPage(level, farewell = true))
+            })
+            add(button("書かずに閉じる") { dismiss() })
+            if (fresh) Sounds.play(context, Sfx.WIND, .55f)
+        }
         leaf.reply?.let { (writer, note) ->
             add(text("↳ $note\n　― ${writer.sign}", 16, hex(writer.ink), writer).apply {
+                rotation = -1f
+                elevation = dp(2).toFloat()
                 setBackgroundColor(hex("#F9E4A5"))
                 setPadding(dp(12), dp(10), dp(10), dp(10))
             })
@@ -313,7 +367,7 @@ internal class NotebookScreen(
                 sheet.translationX = step * dp(36).toFloat()
                 sheet.animate().translationX(0f).setDuration(180).start()
             }
-            Sounds.play(context, Sfx.CARD_FLIP, .5f)
+            if (next.id != "found" && next.id != "blank") Sounds.play(context, Sfx.PAPER, .45f)
         }
         turn = ::move
         add(text("${leaf.section}　·　${pos+1} / ${list.size}", 14))
@@ -323,9 +377,15 @@ internal class NotebookScreen(
         else row.addView(button("もくじへ", true) { index() }, weight())
         add(row)
         add(button(if (leaf.id in book.stars) "しおりを外す" else "しおりを挟む") {
+            Sounds.play(context, Sfx.PEEL, .5f)
             book.star(leaf.id)
             page(leaf)
         })
+    }
+
+    override fun onStop() {
+        Sounds.stop()
+        super.onStop()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

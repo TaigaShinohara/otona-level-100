@@ -76,6 +76,11 @@ private fun View.playAccent(cue: TouchCue): Boolean {
 
 /** Every sound in the park. [ms] is how long it rings, so the next one can wait its turn. */
 enum class Sfx(val res: Int, val ms: Long) {
+    COVER(R.raw.book_cover, 370),
+    PAPER(R.raw.book_paper, 290),
+    PEEL(R.raw.book_peel, 200),
+    PENCIL(R.raw.book_pencil, 420),
+    WIND(R.raw.book_wind, 1380),
     CORRECT_A(R.raw.sfx_correct_a, 540),
     CORRECT_B(R.raw.sfx_correct_b, 550),
     CORRECT_C(R.raw.sfx_correct_c, 505),
