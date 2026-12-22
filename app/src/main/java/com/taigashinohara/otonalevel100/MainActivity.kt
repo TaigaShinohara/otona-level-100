@@ -220,7 +220,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Sounds.load(this)
         onBackPressedDispatcher.addCallback(this, backToHome)
         root = FrameLayout(this)
 
@@ -286,6 +285,8 @@ class MainActivity : ComponentActivity() {
             insets
         }
         root.requestApplyInsets()
+        // Start sound decoding after the first frame. Early taps can still initialise it.
+        root.postOnAnimation { root.post { if (!isDestroyed) Sounds.load(applicationContext) } }
 
         val saved = store.loadSession()
         if (saved != null && saved.items.isNotEmpty()) {
@@ -498,13 +499,13 @@ class MainActivity : ComponentActivity() {
     private val genreGoals = mapOf(
         "敬語" to "相手に合わせて言い換える", "マナー" to "訪問やお祝いで迷わず振る舞う",
         "漢字" to "案内や書類を声に出して読む", "標識・交通" to "道での次の行動を判断する",
-        "社会・お金" to "制度や手続きの要点をつかむ", "デジタル・ネット" to "スマホと個人情報を守る",
+        "社会・お金" to "明細や役所の書類を読み解く", "デジタル・ネット" to "スマホと個人情報を守る",
         "防災・安全" to "もしもの時の動きを決める", "食べ物・グルメ" to "買い物や料理に生かす",
         "ことわざ" to "出来事を一言で表す", "健康・医療" to "体調や受診の目安を知る",
         "地理・旅" to "旅先や移動手段を選ぶ", "暮らし・家事" to "家事の手順を選ぶ",
         "契約・法律" to "契約の前後に確認する点を知る", "生活の科学・天気" to "予報を読んで外出に備える",
-        "仕事・ビジネス" to "職場のやり取りを具体的にする", "数字・単位・データ" to "量や値引きを自分で計算する",
-        "経済・ニュース" to "報道の数字を読み解く", "カタカナ語・和製英語" to "身近な外来語を言い換える"
+        "仕事・ビジネス" to "メールや会議で次の一手を決める", "数字・単位・データ" to "量や値引きを自分で計算する",
+        "経済・ニュース" to "ニュースの数字を家計に結びつける", "カタカナ語・和製英語" to "身近な外来語を言い換える"
     )
 
     private fun showHome() {
@@ -565,8 +566,7 @@ class MainActivity : ComponentActivity() {
         val learned = Questions.pool.filter { it.id in states }
         if (learned.isNotEmpty() && (saved == null || saved.counted)) {
             val used = store.usedIds()
-            val start = (today % learned.size).toInt()
-            val rotated = learned.drop(start) + learned.take(start)
+            val rotated = store.recallOrder(learned, today)
             val tally = heading(usedCountLabel(used.size))
             rest.addView(tally, matchWrap(10))
             rest.addView(applicationCards(rotated, tally), matchWrap(4))
@@ -1534,7 +1534,94 @@ class MainActivity : ComponentActivity() {
 
     private fun usedCountLabel(count: Int) = "暮らしで使えた　${count}問"
 
-    /** No answer is recorded here. Only a real-world use, reported on Home, is saved. */
+    // Limit the requested rectangle so large type never scrolls past the start of the answer.
+    private fun View.revealInScroll() {
+        doOnLayout { view ->
+            view.post {
+                if (view.isShown) view.requestRectangleOnScreen(
+                    android.graphics.Rect(0, 0, view.width, minOf(view.height, dp(210))), reduceMotion()
+                )
+            }
+        }
+    }
+
+    private fun pairedActions(first: Button, second: Button) = LinearLayout(this).apply {
+        orientation = if (largeText) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        listOf(first, second).forEachIndexed { i, child ->
+            addView(child, if (largeText) matchWrap(4) else
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(i * 8)
+                })
+        }
+    }
+
+    private fun recallPrompt(q: Question, position: String): LinearLayout {
+        val panel = column(side = 0)
+        val day = store.recallDay(q.id)
+        val due = if (day in 1..ProgressStore.today()) "もう一度　" else ""
+        panel.addView(label("$due${q.category}　$position", sizeSmall, look.sub))
+        if (q.figure.isNotEmpty()) {
+            panel.addView(SignView(this, q.figure), LinearLayout.LayoutParams(dp(80), dp(80)))
+        }
+        val prompt = label(q.scene, sizeBody, look.text, bodyLeading = true)
+        prompt.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        panel.addView(prompt, matchWrap(4))
+        panel.addView(label("心の中でひと言。迷ったらヒントを。", sizeSmall, look.sub))
+        val hint = label(q.recallHint, sizeBody, look.text).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val answer = column(side = 0).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            addView(label(q.applicationAnswer, sizeBody, look.accent))
+            addView(label(q.everydayUse, sizeBody, look.text, bodyLeading = true), matchWrap(6))
+        }
+        val scheduled = label("", sizeSmall, look.sub).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        var usedHint = false
+        fun rate(remembered: Boolean) {
+            val independent = remembered && !usedHint
+            store.planRecall(q.id, ProgressStore.today(), independent)
+            scheduled.text = if (independent) "７日後にホームでもう一度" else "明日、ホームでもう一度"
+            scheduled.visibility = View.VISIBLE
+            scheduled.revealInScroll()
+        }
+        answer.addView(pairedActions(secondaryButton("言えた") { rate(true) },
+            secondaryButton("まだだった") { rate(false) }), matchWrap(8))
+        answer.addView(scheduled)
+        answer.addView(quietButton("元の問題と比べる") {
+            notice("元の問題", q.prompt) { close ->
+                if (q.figure.isNotEmpty()) {
+                    addView(SignView(this@MainActivity, q.figure), LinearLayout.LayoutParams(dp(80), dp(80)))
+                }
+                addView(label(q.answerText, sizeBody, look.accent), matchWrap(6))
+                addView(label(q.explanation, sizeBody, look.text, bodyLeading = true))
+                addView(primaryButton("場面に戻る") { close() }, matchWrap(8))
+            }
+        })
+        val help = quietButton("ヒント") {
+            usedHint = true
+            hint.visibility = View.VISIBLE
+            hint.revealInScroll()
+        }
+        lateinit var reveal: Button
+        reveal = secondaryButton("答え合わせ") {
+            val opening = answer.visibility == View.GONE
+            answer.visibility = if (opening) View.VISIBLE else View.GONE
+            hint.visibility = View.GONE
+            help.isEnabled = !opening
+            reveal.text = if (opening) "答えを隠す" else "答え合わせ"
+            if (opening) answer.revealInScroll() else prompt.revealInScroll()
+        }
+        panel.addView(pairedActions(help, reveal), matchWrap(4))
+        panel.addView(hint, matchWrap(6))
+        panel.addView(answer, matchWrap(6))
+        return panel
+    }
+
     private fun applicationCards(items: List<Question>, tally: TextView? = null): LinearLayout {
         val box = column(side = 0)
         var index = 0
@@ -1542,48 +1629,9 @@ class MainActivity : ComponentActivity() {
             box.removeAllViews()
             val q = items[index]
             val position = if (items.size > 1) "${index + 1}/${items.size}" else ""
-            box.addView(label("${q.category}　$position", sizeSmall, look.sub))
-            if (q.figure.isNotEmpty()) {
-                box.addView(SignView(this, q.figure), LinearLayout.LayoutParams(dp(80), dp(80)))
-            }
-            val prompt = label(q.scene, sizeBody, look.text, bodyLeading = true)
-            prompt.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            box.addView(prompt, matchWrap(4))
-            val answer = column(side = 0).apply {
-                visibility = View.GONE
-                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                addView(label(q.applicationAnswer, sizeBody, look.accent))
-                if (q.sceneAnswer == null) {
-                    addView(label(q.explanation, sizeBody, look.text, bodyLeading = true))
-                } else {
-                    addView(quietButton("元の問題と比べる") {
-                        notice("元の問題", q.prompt) { close ->
-                            if (q.figure.isNotEmpty()) {
-                                addView(SignView(this@MainActivity, q.figure), LinearLayout.LayoutParams(dp(80), dp(80)))
-                            }
-                            addView(label(q.answerText, sizeBody, look.accent), matchWrap(6))
-                            addView(label(q.explanation, sizeBody, look.text, bodyLeading = true))
-                            addView(primaryButton("場面に戻る") { close() }, matchWrap(8))
-                        }
-                    })
-                }
-            }
-            lateinit var reveal: Button
-            reveal = secondaryButton("思い出してから答えを見る") {
-                val opening = answer.visibility == View.GONE
-                answer.visibility = if (opening) View.VISIBLE else View.GONE
-                // The fixed finish button can leave the entire answer below the viewport.
-                if (opening) answer.doOnLayout { view ->
-                    view.post {
-                        if (view.isShown) view.requestRectangleOnScreen(
-                            android.graphics.Rect(0, 0, view.width, view.height), reduceMotion()
-                        )
-                    }
-                }
-                reveal.text = if (opening) "答えを隠す" else "思い出してから答えを見る"
-            }
-            box.addView(reveal, matchWrap(6))
-            box.addView(answer, matchWrap(6))
+            val card = recallPrompt(q, position)
+            box.addView(card, matchWrap())
+            if (box.isAttachedToWindow) card.revealInScroll()
             if (tally != null) {
                 fun useLabel() = if (q.id in store.usedIds()) "使えた記録を取り消す" else "実生活で使えたと記録"
                 lateinit var record: Button
@@ -1905,10 +1953,10 @@ class MainActivity : ComponentActivity() {
         val rest = column(top = 4, bottom = 20)
         val help = "間違えた問題は翌日以降に出ます。3回続けて正解すると卒業です。"
         if (weak.isNotEmpty()) {
-            if (due.isNotEmpty()) main.addView(label("おすすめは今日の復習です", sizeSmall, look.sub), matchWrap(6))
+            if (due.isNotEmpty()) main.addView(label("まずは下の「復習する」へ", sizeSmall, look.sub), matchWrap(6))
             rest.addView(heading("自由練習　全${weak.size}問"), matchWrap(14))
             if (due.isNotEmpty()) {
-                rest.addView(secondaryButton("もう一度練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, matchWrap(6))
+                rest.addView(quietButton("もう一度練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, matchWrap(6))
             }
             weak.groupingBy { it.category }.eachCount().entries.take(3).forEach { (category, count) ->
                 rest.addView(label("$category　${count}問", sizeSmall, look.sub), matchWrap(6))

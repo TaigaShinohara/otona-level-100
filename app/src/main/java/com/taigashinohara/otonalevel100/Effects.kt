@@ -164,6 +164,7 @@ object Sounds {
         // Never replay an older interaction after a more recent cue.
         pending = null
         if (!SoundPolicy.allowsSound(context)) return
+        if (pool == null) load(context)
         val p = pool ?: return
         val id = ids[sfx] ?: return
         if (id !in ready) {
