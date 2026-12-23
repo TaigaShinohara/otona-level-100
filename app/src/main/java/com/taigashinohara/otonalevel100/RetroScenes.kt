@@ -45,7 +45,7 @@ internal fun View.arrive(distanceDp: Float = 8f) {
     animate().translationY(0f).alpha(1f).setDuration(155).setInterpolator(DecelerateInterpolator()).start()
 }
 
-private fun Pen.tornSky(level: Int) {
+internal fun Pen.tornSky(level: Int) {
     if (level < Warden.FRACTURE.from) return
     val light = if (level == LevelSystem.MAX_LEVEL) hex("#FFF1A8") else hex("#A4E5ED")
     val tear = "M290 -5L324 36 299 49 365 105 321 46 346 37 321 -5Z"

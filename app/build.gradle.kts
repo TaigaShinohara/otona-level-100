@@ -136,6 +136,8 @@ tasks.register("writeTestClasspath") {
 
 dependencies {
     implementation("androidx.activity:activity:1.10.1")
+    // 初回の案内のページ送り（OnboardingScreen）。
+    implementation("androidx.viewpager:viewpager:1.0.0")
     // 端末AI（Gemini Nano / AICore）。結果画面の「端末AIのひとこと」生成に
     // 使う。使えない端末では従来のルールベースの褒め言葉へ倒れる。
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")

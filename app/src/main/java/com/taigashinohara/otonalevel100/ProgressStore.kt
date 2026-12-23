@@ -40,6 +40,27 @@ class ProgressStore(context: Context) {
         }
     }
 
+    // --- Onboarding (docs/ONBOARDING.md). Finishing it and answering the first
+    // question are separate facts: the latter is totalAnswered / the session. ---
+
+    var onboardingPage: Int
+        get() = prefs.getInt("onboarding_page", 0)
+        set(v) = prefs.edit { putInt("onboarding_page", v) }
+
+    internal var worry: Worry?
+        get() = Worry.entries.find { it.name == prefs.getString("onboarding_worry", null) }
+        set(v) = prefs.edit { putString("onboarding_worry", v?.name) }
+
+    /** People who already have a record here never see it, even after an update. */
+    val needsOnboarding: Boolean
+        get() = prefs.getInt("onboarding_done", 0) < Onboarding.VERSION &&
+            (onboardingPage > 0 || (totalAnswered == 0 && !hasSession()))
+
+    fun finishOnboarding() = prefs.edit {
+        putInt("onboarding_done", Onboarding.VERSION)
+        remove("onboarding_page")
+    }
+
     var xp: Int
         get() = prefs.getInt("xp", 0)
         set(v) = prefs.edit().putInt("xp", v).apply()

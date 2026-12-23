@@ -21,6 +21,8 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
 class MusicTest {
+    @org.junit.Before
+    fun onboardingAlreadySeen() = finishOnboarding()
 
     @Before
     fun fakeTrack() {
