@@ -33,7 +33,8 @@ object Music {
     private const val FADE_MS = 800L
     private const val FADE_STEPS = 16
 
-    private var player: MediaPlayer? = null
+    internal var player: MediaPlayer? = null
+        private set
     private var prepared = false
     private var wanted = false
     private var fadeStep = 0
@@ -55,6 +56,11 @@ object Music {
         wanted = true
         val p = player ?: create(context.applicationContext) ?: run { wanted = false; return }
         if (prepared) play(p)
+    }
+
+    /** 開いている間に着信モードが変わったとき。マナーモードなら止め、通常モードに戻れば続きから流す。 */
+    fun followRinger(context: Context) {
+        if (SoundPolicy.allowsSound(context)) start(context) else pause()
     }
 
     /** アプリを離れたとき。位置は残し、次に開いたら続きから流す。 */
