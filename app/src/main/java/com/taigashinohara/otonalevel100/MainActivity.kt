@@ -162,9 +162,14 @@ class MainActivity : ComponentActivity() {
     }
     private val type by lazy { Lettering(this) }
     /** The world on screen now. Every shared part below takes its colours from here. */
-    private var look: Look = Look.of(World.TONIC, dark = false)
+    internal var look: Look = Look.of(World.TONIC, dark = false)
+        private set
     private var watcher: WatcherStrip? = null
     private var topInset = 0
+    private var bottomInset = 0
+    private lateinit var tabBar: LinearLayout
+    /** 初回の案内を見ている間だけ入っている。 */
+    private var onboarding: OnboardingScreen? = null
     private var onTopInset: (Int) -> Unit = {}
     private var feedbackEpoch = 0
 
@@ -237,7 +242,7 @@ class MainActivity : ComponentActivity() {
     private var sAiComment: String? = null
     private var sAiRequested = false
     private val backToHome = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = showScreen(0)
+        override fun handleOnBackPressed() { onboarding?.goBack() ?: showScreen(0) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -251,7 +256,7 @@ class MainActivity : ComponentActivity() {
 
         // The tab bar is the one fixture shared by all four worlds.
         val tabSide = dp(if (resources.configuration.screenWidthDp < 350) 4 else 16)
-        val tabBar = LinearLayout(this).apply {
+        tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(tabSide, dp(8), tabSide, dp(8))
             setBackgroundColor(Park.TEAL)
@@ -303,6 +308,7 @@ class MainActivity : ComponentActivity() {
             v.setPadding(l, 0, r, 0)
             tabBar.setPadding(tabSide, dp(8), tabSide, dp(8) + b)
             topInset = t
+            bottomInset = b
             onTopInset(t)
             insets
         }
@@ -312,8 +318,13 @@ class MainActivity : ComponentActivity() {
 
         book.visited(ProgressStore.today())
         book.used(store.usedIds().size)
+        rememberWorry()
         val saved = store.loadSession()
-        if (saved != null && saved.items.isNotEmpty()) {
+        if (store.needsOnboarding) {
+            // 試しの1問に答えたあとで閉じた場合は、そのセットも一緒に戻す。
+            if (saved != null && saved.items.isNotEmpty()) restoreSession(saved)
+            showOnboarding()
+        } else if (saved != null && saved.items.isNotEmpty()) {
             restoreSession(saved)
             when {
                 // All saved questions vanished from the pool (data update):
@@ -514,9 +525,12 @@ class MainActivity : ComponentActivity() {
     private fun dailySet(today: Long, states: Map<String, ReviewLogic.State>,
                          reviews: SessionDesign.ReviewQueue, size: Int): List<Question> {
         val returning = store.lastDailyDay >= 0 && today - store.lastDailyDay >= 2
-        val seasonal = Seasonal.activeOn(LocalDate.ofEpochDay(today))?.first?.questionIds
-            .orEmpty().mapNotNull(Questions::byId)
-        return SessionDesign.pickDaily(Questions.all, states, reviews, seasonal, size,
+        // 最初のセットは、案内で選んだ困りごとのジャンルだけから出す。季節の問題は次から。
+        val genres = store.worry?.genres.orEmpty().takeIf { store.sessionsDone == 0 }.orEmpty()
+        val seasonal = if (genres.isEmpty()) Seasonal.activeOn(LocalDate.ofEpochDay(today))?.first?.questionIds
+            .orEmpty().mapNotNull(Questions::byId) else emptyList()
+        val pool = if (genres.isEmpty()) Questions.all else Questions.all.filter { it.category in genres }
+        return SessionDesign.pickDaily(pool, states, reviews, seasonal, size,
             currentLevel(), store.sessionsDone, returning, Random(today * 31 + store.sessionsDone))
     }
 
@@ -900,7 +914,7 @@ class MainActivity : ComponentActivity() {
         b.setPadding(dp(16), dp(8), dp(16), if (look.world == World.WHEEL) dp(8) else dp(13))
     }
 
-    private fun primaryButton(text: String, onClick: () -> Unit): Button = button(text, onClick).also(::asPrimary)
+    internal fun primaryButton(text: String, onClick: () -> Unit): Button = button(text, onClick).also(::asPrimary)
 
     /** Secondary action: an outline, never filled, so it stays behind the main button. */
     private fun secondaryButton(text: String, onClick: () -> Unit): Button = button(text, onClick).apply {
@@ -911,16 +925,16 @@ class MainActivity : ComponentActivity() {
             solid(line and 0xFFFFFF or (0x33 shl 24), look.ctaRadius, line, 2))
     }
 
-    private fun choiceFace(paint: Triple<Int, Int, Int>) = solid(paint.first, look.radius, paint.third, look.lineWidth)
+    internal fun choiceFace(paint: Triple<Int, Int, Int>) = solid(paint.first, look.radius, paint.third, look.lineWidth)
 
-    private fun choiceButton(text: String, onClick: () -> Unit): Button = button(text, onClick).apply {
+    internal fun choiceButton(text: String, onClick: () -> Unit): Button = button(text, onClick).apply {
         setTextColor(look.option.second)
         minHeight = dp(56)
         background = pressable(choiceFace(look.option), solid(look.dim.first, look.radius, look.option.third, look.lineWidth))
     }
 
     /** 選択肢ではない静かな操作。枠を付けないので、答えのボタンと並んで見えない。 */
-    private fun quietButton(text: String, onClick: () -> Unit): Button = button(text, onClick).apply {
+    internal fun quietButton(text: String, onClick: () -> Unit): Button = button(text, onClick).apply {
         textSize = sizeSmall
         setTextColor(look.sub)
         background = null
@@ -1089,7 +1103,15 @@ class MainActivity : ComponentActivity() {
             else -> dailySet(today, states, reviews, size)
         }
         if (picked.isEmpty()) { showScreen(if (mode == 3) 2 else 1); return }
-        sItems = buildItems(picked)
+        openSession(buildItems(picked), mode)
+        persistSession()
+        showQuestion()
+        content.pulse(TouchCue.PRESS)
+        Sounds.play(this, Sfx.GRADUATE, volume = 0.4f, rate = 0.86f)
+    }
+
+    private fun openSession(items: List<SItem>, mode: Int) {
+        sItems = items
         sIndex = 0; sCorrect = 0; sXp = 0; sStreak = 0
         sCardRevealed = false
         sStartXp = store.xp; sMode = mode; sAnswered = false; sChosen = -1; sCounted = false
@@ -1097,10 +1119,56 @@ class MainActivity : ComponentActivity() {
         sStartLevel = currentLevel(sStartXp)
         sStartGrads = currentGradsSnapshot()
         sResults = CharArray(sItems.size) { '.' }
+    }
+
+    // ---------- Onboarding (docs/ONBOARDING.md) ----------
+    private fun showOnboarding() {
+        enter(World.TONIC)
+        tabBar.visibility = View.GONE
+        val first = sItems.firstOrNull()?.takeIf { sAnswered && sIndex == 0 }
+        val screen = OnboardingScreen(this, store, type, dark, first?.let { Trial(it.q, it.order, sChosen) })
+        onboarding = screen
+        setContent(screen) { screen.setInsets(it, bottomInset) }
+    }
+
+    internal fun onboardingMoved(page: Int) { backToHome.isEnabled = page > 0 }
+
+    /** 試しの1問は本物。今日の5問の1問目として採点し、残り4問も決めておく。 */
+    internal fun answerTrial(trial: Trial) {
+        val today = ProgressStore.today()
+        val states = store.allStates()
+        val rest = dailySet(today, states, reviewQueue(today, states), 5).filter { it.id != trial.question.id }.take(4)
+        val first = SItem(trial.question, trial.order, trial.choices, trial.order.indexOf(trial.question.answerIndex))
+        openSession(listOf(first) + buildItems(rest), 0)
+        sAnswered = true
+        sChosen = trial.chosen
+        applyAnswer(trial.question, trial.correct)
         persistSession()
-        showQuestion()
-        content.pulse(TouchCue.PRESS)
-        Sounds.play(this, Sfx.GRADUATE, volume = 0.4f, rate = 0.86f)
+    }
+
+    /** スキップと「あとで試す」。祝わず、責めず、ホームへ渡す。 */
+    internal fun leaveOnboarding(later: Boolean = false) {
+        store.finishOnboarding()
+        closeOnboarding()
+        showScreen(0)
+        if (later) Toast.makeText(this, "最初の1問は、いつでもホームから試せます", Toast.LENGTH_LONG).show()
+    }
+
+    internal fun startFromOnboarding() {
+        closeOnboarding()
+        if (sAnswered && sIndex == 0 && sItems.size > 1) goNext() else requestSession(0)
+    }
+
+    private fun closeOnboarding() {
+        onboarding = null
+        tabBar.visibility = View.VISIBLE
+        rememberWorry()
+    }
+
+    /** 最初のセットを終えるまで、観覧車も選んだ困りごとのジャンルで待つ。 */
+    private fun rememberWorry() {
+        if (store.sessionsDone > 0) return
+        store.worry?.genres?.firstOrNull()?.let { pickedGenre = Questions.categories.indexOf(it) }
     }
 
     private fun showQuestion() {
@@ -1465,7 +1533,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Small celebratory bounce (v0.13.0); skipped when motion is reduced. */
-    private fun bounce(view: View) {
+    internal fun bounce(view: View) {
         if (reduceMotion()) return
         view.animate().scaleX(1.025f).scaleY(1.025f).setDuration(80)
             .withEndAction { view.animate().scaleX(1f).scaleY(1f).setDuration(140).start() }
@@ -2138,11 +2206,11 @@ class MainActivity : ComponentActivity() {
         gravity = Gravity.CENTER_HORIZONTAL
     }
 
-    private fun heading(text: String, color: Int = look.text) = label(text, sizeHead, color).apply {
+    internal fun heading(text: String, color: Int = look.text) = label(text, sizeHead, color).apply {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isAccessibilityHeading = true
     }
 
-    private fun label(text: String, sizeSp: Float, color: Int, bodyLeading: Boolean = false, number: Boolean = false): TextView =
+    internal fun label(text: String, sizeSp: Float, color: Int, bodyLeading: Boolean = false, number: Boolean = false): TextView =
         TextView(this).apply {
             this.text = text
             textSize = sizeSp

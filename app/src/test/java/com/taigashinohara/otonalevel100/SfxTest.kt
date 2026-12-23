@@ -26,6 +26,8 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
 class SfxTest {
+    @org.junit.Before
+    fun onboardingAlreadySeen() = finishOnboarding()
 
     @After
     fun releaseSounds() = Sounds.release()

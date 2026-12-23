@@ -37,13 +37,15 @@ import java.io.FileOutputStream
  * for the layout-collapse failure mode (zero-height / missing content), driven
  * through the real tab/session navigation, and captured as PNG screenshots
  * (Roborazzi + a plain bitmap dump under build/outputs/ui-check/ for eyeball
- * review). This app has no onboarding yet (pre-store backlog), so the covered
- * set is: home (first screen), question, categories, review, result.
+ * review). Covered set: home (first screen), question, categories, review,
+ * result. The first-run onboarding has its own OnboardingTest.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w360dp-h640dp-xxhdpi")
 class UiVerificationTest {
+    @org.junit.Before
+    fun onboardingAlreadySeen() = finishOnboarding()
 
     // Note: captures use the file overload of captureRoboImage. The
     // RoborazziRule + LastImage combination requires a Compose capture root

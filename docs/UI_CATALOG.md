@@ -26,7 +26,16 @@
 |WheelScene / Gondola|着手、選択、卒業数。選択で回転|選ぶ段階に使い、挑戦は別の切符で確定|
 |WatcherStrip|出題、正解、誤答|問いを読む余地を残す。誤答を罰する演出を足さない|
 |GateScene|金歯、通常の歯、欠けた歯で結果を表す|飛ばした分を誤答として数えない|
-|BarkerScene|管理人の独り言の案内|利用可否や準備状況は本文で伝える|
+|BarkerScene|管理人の独り言の案内、初回の案内の1ページ目|利用可否や準備状況は本文で伝える|
+
+初回の案内だけで使う絵は [OnboardingScenes.kt](../app/src/main/java/com/taigashinohara/otonalevel100/OnboardingScenes.kt) に置く。OnceScene を継ぎ、主張を伝える動きを1回だけ流して止める。
+
+|部品|状態と役割|使い分け|
+|---|---|---|
+|MatchScene / GoalScene / PhraseScene / SteadyScene|案内の1ページ1主張をそれぞれ1枚で示す|本体の進み具合の表示には使わない|
+|StepScene|使い方の3枚。同じ台紙で中身だけ変える|4枚目を足さない|
+|DawnScene / PunchCardScene|目的地と、今日の残り|残り数は1問目に答えた直後の4問だけを表す|
+|WindowDots|最大5つの窓ドット|総数を伝える場面には使わない|
 
 ## 今回の流用
 

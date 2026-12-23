@@ -15,6 +15,9 @@ import org.robolectric.annotation.Config
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w360dp-h720dp-xhdpi")
 class NotebookTest {
+    @org.junit.Before
+    fun onboardingAlreadySeen() = finishOnboarding()
+
     @org.junit.Before fun stopAnimations() {
         android.provider.Settings.Global.putFloat(app.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)

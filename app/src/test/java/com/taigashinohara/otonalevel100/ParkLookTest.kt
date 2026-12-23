@@ -26,6 +26,9 @@ import java.io.FileOutputStream
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
 class ParkLookTest {
+    @org.junit.Before
+    fun onboardingAlreadySeen() = finishOnboarding()
+
     private fun contrast(a: Int, b: Int): Double {
         val l = listOf(Color.luminance(a).toDouble(), Color.luminance(b).toDouble()).sorted()
         return (l[1] + 0.05) / (l[0] + 0.05)
