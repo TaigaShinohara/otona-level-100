@@ -5,7 +5,11 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.net.Uri
 import android.content.res.Configuration
 import android.graphics.Color
@@ -169,12 +173,19 @@ class MainActivity : ComponentActivity() {
         Sounds.stop()
     }
 
+    /** アプリを開いたまま着信モードを変えたとき、BGMをその場で合わせる。 */
+    private val ringerWatcher = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = Music.followRinger(this@MainActivity)
+    }
+
     override fun onResume() {
         super.onResume()
+        registerReceiver(ringerWatcher, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION))
         Music.start(this)
     }
 
     override fun onPause() {
+        unregisterReceiver(ringerWatcher)
         stopFeedback()
         Music.pause()
         super.onPause()
