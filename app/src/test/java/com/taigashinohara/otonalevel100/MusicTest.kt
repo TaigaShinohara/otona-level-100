@@ -41,17 +41,27 @@ class MusicTest {
         Robolectric.buildActivity(MainActivity::class.java).setup()
         settle()
         assertTrue(playing())
-        for (quiet in listOf(AudioManager.RINGER_MODE_VIBRATE, AudioManager.RINGER_MODE_SILENT)) {
-            ringer(quiet)
+        for (audible in listOf(AudioManager.RINGER_MODE_VIBRATE, AudioManager.RINGER_MODE_NORMAL)) {
+            ringer(audible)
+            assertTrue(playing())
+            ringer(AudioManager.RINGER_MODE_SILENT)
             assertFalse(playing())
-            ringer(AudioManager.RINGER_MODE_NORMAL)
+            ringer(audible)
             assertTrue(playing())
         }
     }
 
     @Test
-    fun openedInVibrateStartsWhenBackToNormal() {
+    fun openedInVibratePlaysMusic() {
         ringer(AudioManager.RINGER_MODE_VIBRATE)
+        Robolectric.buildActivity(MainActivity::class.java).setup()
+        settle()
+        assertTrue(playing())
+    }
+
+    @Test
+    fun openedInSilentStartsWhenBackToNormal() {
+        ringer(AudioManager.RINGER_MODE_SILENT)
         Robolectric.buildActivity(MainActivity::class.java).setup()
         settle()
         assertFalse(playing())
@@ -61,7 +71,7 @@ class MusicTest {
 
     @Test
     fun ringerChangeAfterLeavingDoesNotStartMusic() {
-        ringer(AudioManager.RINGER_MODE_VIBRATE)
+        ringer(AudioManager.RINGER_MODE_SILENT)
         Robolectric.buildActivity(MainActivity::class.java).setup().pause()
         ringer(AudioManager.RINGER_MODE_NORMAL)
         assertFalse(playing())

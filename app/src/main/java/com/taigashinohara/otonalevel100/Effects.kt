@@ -13,9 +13,9 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import java.util.EnumMap
 
-/** SEは通常モードのみ。触覚は着信モードに関係なく端末のタッチ設定に従う。 */
+/** SEはサイレントのときだけ消す。バイブではメディア音量に従って鳴らす。触覚は着信モードに関係なく端末のタッチ設定に従う。 */
 object SoundPolicy {
-    fun allowsSound(context: Context): Boolean = ringer(context) == AudioManager.RINGER_MODE_NORMAL
+    fun allowsSound(context: Context): Boolean = ringer(context) != AudioManager.RINGER_MODE_SILENT
 
     private fun ringer(context: Context): Int = try {
         (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode

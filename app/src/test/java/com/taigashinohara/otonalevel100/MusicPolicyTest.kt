@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** BGMは通常モードで、ほかの音楽が流れていないときだけ鳴らす。 */
+/** BGMはサイレント以外で、ほかの音楽が流れていないときだけ鳴らす。 */
 class MusicPolicyTest {
 
     @Test
@@ -19,8 +19,9 @@ class MusicPolicyTest {
     }
 
     @Test
-    fun silentAndVibrateKeepBgmQuiet() {
+    fun vibratePlaysAndSilentKeepsBgmQuiet() {
+        assertTrue(MusicPolicy.allows(AudioManager.RINGER_MODE_VIBRATE, otherMusicPlaying = false))
+        assertFalse(MusicPolicy.allows(AudioManager.RINGER_MODE_VIBRATE, otherMusicPlaying = true))
         assertFalse(MusicPolicy.allows(AudioManager.RINGER_MODE_SILENT, otherMusicPlaying = false))
-        assertFalse(MusicPolicy.allows(AudioManager.RINGER_MODE_VIBRATE, otherMusicPlaying = false))
     }
 }
