@@ -395,6 +395,8 @@ class MainActivity : ComponentActivity() {
 
     /** 答える前は「とばす」。答えたあとは「次へ」か「結果を見る」。 */
     private fun advanceLabel(): String = when {
+        // 誤答にならないことは、最初のセットの間だけ添える。
+        !sAnswered && store.sessionsDone > 0 -> "とばす"
         !sAnswered && largeText -> "とばす（誤答なし）"
         !sAnswered -> "とばす\n間違えたことにはなりません"
         sIndex + 1 < sItems.size -> "次へ"
@@ -535,18 +537,6 @@ class MainActivity : ComponentActivity() {
             must = MustKnow.ids)
     }
 
-    private val genreGoals = mapOf(
-        "敬語" to "相手に合わせて言い換える", "マナー" to "訪問やお祝いで迷わず振る舞う",
-        "漢字" to "案内や書類を声に出して読む", "標識・交通" to "道での次の行動を判断する",
-        "社会・お金" to "明細や役所の書類を読み解く", "デジタル・ネット" to "スマホと個人情報を守る",
-        "防災・安全" to "もしもの時の動きを決める", "食べ物・グルメ" to "買い物や料理に生かす",
-        "ことわざ" to "出来事を一言で表す", "健康・医療" to "体調や受診の目安を知る",
-        "地理・旅" to "旅先や移動手段を選ぶ", "暮らし・家事" to "家事の手順を選ぶ",
-        "契約・法律" to "契約の前後に確認する点を知る", "生活の科学・天気" to "予報を読んで外出に備える",
-        "仕事・ビジネス" to "メールや会議で次の一手を決める", "数字・単位・データ" to "量や値引きを自分で計算する",
-        "経済・ニュース" to "ニュースの数字を家計に結びつける", "カタカナ語・和製英語" to "身近な外来語を言い換える"
-    )
-
     private fun voice(line: String) = label("管理人「$line」", sizeBody, look.text, bodyLeading = true)
 
     private fun verdict() = heading(Warden.VERDICT, Park.TEAL).apply {
@@ -557,7 +547,7 @@ class MainActivity : ComponentActivity() {
 
     private val book by lazy { NotebookStore(this) }
 
-    private fun notebookButton(target: (() -> String?)? = null, label: String? = null): Button {
+    private fun notebookButton(target: (() -> String?)? = null, label: String? = null, quiet: Boolean = false): Button {
         fun title() = label ?: when {
             book.seen.isEmpty() -> "落としもの　らくがきちょうを開く"
             book.available(currentLevel()).any { it.id !in book.seen } -> "らくがきちょう　新しい書き込み"
@@ -572,7 +562,7 @@ class MainActivity : ComponentActivity() {
             val icon = BookIcon(unread).apply { setBounds(0, 0, dp(42), dp(42)) }
             entry.setCompoundDrawablesRelative(icon, null, null, null)
         }
-        entry = secondaryButton(title()) {
+        val open: () -> Unit = {
             val next = target?.invoke() ?: book.suggestion(currentLevel())?.id
             val practice: ((Boolean) -> Unit)? = if (store.loadSession()?.counted == false) null else { short ->
                 if (short) requestSession(0, size = 3) else showScreen(1)
@@ -582,6 +572,7 @@ class MainActivity : ComponentActivity() {
                 open(next)
             }
         }
+        entry = if (quiet) quietButton(title(), open) else secondaryButton(title(), open)
         if (decorated) {
             entry.compoundDrawablePadding = dp(8)
             entry.setTextColor(Park.TEAL)
@@ -624,13 +615,6 @@ class MainActivity : ComponentActivity() {
             else -> warden.home
         }))
         val states = store.allStates()
-        if (saved == null || saved.counted) {
-            val first = dailySet(today, states, reviewQueue(today, states), 5).first()
-            main.addView(label("最初は「${first.category}」", sizeBody, look.text))
-            main.addView(label(genreGoals.getValue(first.category), sizeSmall, look.sub))
-        } else {
-            main.addView(label("途中の試練があります", sizeBody, look.sub))
-        }
         if (saved != null && !saved.counted && saved.index < saved.items.size) {
             if (largeText) {
                 val step = saved.positionLabel()
@@ -647,31 +631,10 @@ class MainActivity : ComponentActivity() {
             }, 0, matchWrap())
         }
 
-        val rest = column(bottom = 20)
+        val rest = column()
+        // 初めての人にだけ、安心して始められることを伝える。以後は「掟」で読める。
+        if (store.totalAnswered == 0) rest.addView(label("間違えてもレベルは下がりません。", sizeSmall, look.sub))
         if (store.notebookFound) rest.addView(notebookButton(), matchWrap(6))
-        if (level < LevelSystem.MAX_LEVEL) {
-            rest.addView(label("正解を重ねてLv.100になると、管理人はあなたを大人として扱います。間違えてもレベルは下がりません。", sizeSmall, look.sub))
-        }
-        rest.addView(secondaryButton("夢の遊園地の掟") {
-            notice("夢の遊園地の掟", "入園したら、まずは今日の問題へ。短いセットや好きなジャンルからも始められます。") { close ->
-                addView(label("一　初めての問題や期限が来た復習に正解すると加点。\n二　間違えてもレベルは下がりません。\n三　Lv.100で大人として認定。", sizeBody, look.text, bodyLeading = true))
-                if (warden == Warden.DEFEATED) {
-                    addView(verdict(), matchWrap(10))
-                    addView(voice(Warden.SURRENDER), matchWrap(6))
-                } else addView(voice(warden.gate), matchWrap(10))
-                addView(quietButton("閉じる") { close() })
-            }
-        }, matchWrap(8))
-
-        val learned = Questions.pool.filter { it.id in states }
-        if (learned.isNotEmpty() && (saved == null || saved.counted)) {
-            val used = store.usedIds()
-            val rotated = store.recallOrder(learned, today)
-            val tally = heading(usedCountLabel(used.size))
-            rest.addView(tally, matchWrap(10))
-            rest.addView(applicationCards(rotated, tally), matchWrap(4))
-        }
-
         val rates = Questions.categories.map { cat ->
             val qs = Questions.all.filter { it.category == cat }
             if (qs.isEmpty()) 0f else qs.count { q -> states[q.id]?.let(ReviewLogic::isGraduated) == true } / qs.size.toFloat()
@@ -691,74 +654,79 @@ class MainActivity : ComponentActivity() {
             }
             maxHeight = dp((resources.configuration.screenHeightDp - 540).coerceIn(96, 212))
         }, matchWrap())
-        shelf.addView(caption("瓶をタップで選択・中身は卒業の割合").apply {
+        shelf.addView(caption("ジャンルごとの覚えた量").apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, matchWrap(6))
-        rest.addView(secondaryButton("ジャンル名から選ぶ") {
-            notice("瓶とジャンル", "学びたい場面を選んでください") { close ->
-                Questions.categories.forEachIndexed { index, name ->
-                    addView(choiceButton("${GENRE_GLYPHS[index]}　$name\n${genreGoals.getValue(name)}") {
-                        close()
-                        pickedGenre = index
-                        showScreen(2)
-                    }, matchWrap(6))
+        rest.addView(shelf, matchWrap(16))
+
+        // 変装は結果画面で選ぶ。あとから変えるときは、フクロウか園の案内から。
+        val branches = OwlGrowth.canBranch(level)
+        if (branches) hero.place(View(this).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "フクロウ。タップで変装を選べます"
+            isSoundEffectsEnabled = false
+            setOnClickListener { pulse(); chooseDisguise(form) }
+        }, 42f, 112f, 220f, 290f)
+
+        val guide = quietButton("園の案内") {
+            notice("園の案内") { close ->
+                Seasonal.activeOn(LocalDate.ofEpochDay(today))?.let { (event, window) ->
+                    addView(secondaryButton("今日は何の日　${event.name}") {
+                        close(); showSeason(event, window.second, today)
+                    }, matchWrap(10))
                 }
-                addView(quietButton("閉じる") { close() })
+                addView(secondaryButton("夢の遊園地の掟") { close(); showRules(warden) }, matchWrap(10))
+                if (branches) addView(secondaryButton("管理人の変装") { close(); chooseDisguise(form) }, matchWrap(10))
+                // 独り言は、1セット終えてから。準備（受け取り）は、この画面からだけ。
+                if (store.sessionsDone > 0) addView(secondaryButton("管理人の独り言") {
+                    close()
+                    backToHome.isEnabled = true
+                    showAiDiagnostics()
+                }, matchWrap(10))
+                addView(quietButton("閉じる") { close() }, matchWrap(4))
             }
-        }, matchWrap(6))
-
-        rest.addView(shelf, matchWrap(8))
-
-        // Seasonal note (v0.15.0): only while a calendar event is active.
-        Seasonal.activeOn(LocalDate.ofEpochDay(today))?.let { (ev, window) ->
-            rest.addView(heading("今日は何の日"), matchWrap(20))
-            val now = LocalDate.ofEpochDay(today)
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row.addView(DayLeaf(this, now.monthValue, now.dayOfMonth, type.words(World.TONIC), type.numbers(World.TONIC)),
-                LinearLayout.LayoutParams(dp(72), dp(81)))
-            val dates = column(side = 0)
-            dates.addView(label(ev.name, 20f, look.accent))
-            dates.addView(label("${window.second.monthValue}月${window.second.dayOfMonth}日まで", sizeBody, look.sub))
-            row.addView(dates, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) })
-            rest.addView(row, matchWrap(6))
-            rest.addView(label(ev.note, sizeBody, look.text, bodyLeading = true))
         }
-
-        // Evolution path (v0.14.0): open until a path is picked; afterwards a
-        // tap on the owl brings it back.
-        if (OwlGrowth.canBranch(level)) {
-            val chooser = column(side = 0, top = 20)
-            chooser.addView(heading(if (form.path == OwlGrowth.PATH_NONE) "管理人の変装を選ぶ"
-                else "変装"))
-            chooser.addView(evolutionOptions(form) { showScreen(0) }, matchWrap(8))
-            chooser.visibility = if (form.path == OwlGrowth.PATH_NONE) View.VISIBLE else View.GONE
-            rest.addView(chooser)
-            hero.place(View(this).apply {
-                isClickable = true
-                isFocusable = true
-                contentDescription = "フクロウ。タップで変装を選べます"
-                isSoundEffectsEnabled = false
-                setOnClickListener {
-                    pulse()
-                    val open = chooser.visibility != View.VISIBLE
-                    chooser.visibility = if (open) View.VISIBLE else View.GONE
-                    if (open) chooser.post {
-                        chooser.requestRectangleOnScreen(android.graphics.Rect(0, 0, chooser.width, chooser.height), reduceMotion())
-                    }
-                }
-            }, 42f, 112f, 220f, 290f)
-        }
-        // 管理人の独り言は、1セット終えてから。準備（受け取り）は、この画面からだけ。
-        if (store.sessionsDone > 0) {
-            rest.addView(quietButton("管理人の独り言について") {
-                backToHome.isEnabled = true
-                showAiDiagnostics()
-            }, matchWrap(16))
-        }
+        val learned = Questions.pool.filter { it.id in states }
+        rest.addView(if (learned.isNotEmpty() && (saved == null || saved.counted))
+            pairedActions(quietButton("思い出す練習") { showRecall(learned, today) }, guide) else guide, matchWrap(12))
         setPage(HeroPage(this, hero, main, rest).apply {
             minHero = 0.18f
-            maxHero = if (largeText) 0.26f else 0.34f
+            maxHero = if (largeText) 0.26f else 0.32f
         }, hero, actions)
+    }
+
+    private fun showRules(warden: Warden) = notice("夢の遊園地の掟") { close ->
+        addView(label("一　初めての問題や期限が来た復習に正解すると加点。\n二　間違えてもレベルは下がりません。\n三　Lv.100で大人として認定。", sizeBody, look.text, bodyLeading = true))
+        if (warden == Warden.DEFEATED) {
+            addView(verdict(), matchWrap(10))
+            addView(voice(Warden.SURRENDER), matchWrap(6))
+        } else addView(voice(warden.gate), matchWrap(10))
+        addView(quietButton("閉じる") { close() })
+    }
+
+    private fun showSeason(event: SeasonalEvent, until: LocalDate, today: Long) = notice(event.name) { close ->
+        val now = LocalDate.ofEpochDay(today)
+        val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+        row.addView(DayLeaf(this@MainActivity, now.monthValue, now.dayOfMonth, type.words(World.TONIC), type.numbers(World.TONIC)),
+            LinearLayout.LayoutParams(dp(72), dp(81)))
+        row.addView(label("${until.monthValue}月${until.dayOfMonth}日まで", sizeBody, look.sub).apply { setPadding(dp(14), 0, 0, 0) })
+        addView(row, matchWrap(8))
+        addView(label(event.note, sizeBody, look.text, bodyLeading = true), matchWrap(8))
+        addView(quietButton("閉じる") { close() })
+    }
+
+    private fun chooseDisguise(form: OwlForm) = notice("管理人の変装") { close ->
+        addView(evolutionOptions(form) { close(); showScreen(0) }, matchWrap(8))
+        addView(quietButton("閉じる") { close() }, matchWrap(4))
+    }
+
+    /** 学んだことを別の場面で思い出す。使えた記録もここに置く。 */
+    private fun showRecall(learned: List<Question>, today: Long) = notice("思い出す練習") { close ->
+        val tally = label(usedCountLabel(store.usedIds().size), sizeSmall, look.sub)
+        addView(tally)
+        addView(applicationCards(store.recallOrder(learned, today), tally), matchWrap(8))
+        addView(quietButton("閉じる") { close() })
     }
 
     private fun evolutionOptions(form: OwlForm, onPicked: () -> Unit): View {
@@ -1045,7 +1013,7 @@ class MainActivity : ComponentActivity() {
         }
         val target = sessionName(mode, category, size)
         notice("${savedName(saved)}の途中です",
-            "「$target」を新しく始めると、途中のセットは終了します。正解と学習記録は残ります。") { close ->
+            "「$target」を始めると、途中のセットは終わります。記録は残ります。") { close ->
             addView(primaryButton("つづきから") { close(); resumeSavedSession() }, matchWrap(14))
             addView(secondaryButton("新しく${target}を始める") { close(); startSession(mode, category, size) }, matchWrap(10))
             addView(quietButton("キャンセル") { close() }, matchWrap(4))
@@ -1053,7 +1021,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** A board in the colours of the current place, with the owl looking over the top. */
-    private fun notice(title: String, message: String, buttons: LinearLayout.(close: () -> Unit) -> Unit) {
+    private fun notice(title: String, message: String? = null, buttons: LinearLayout.(close: () -> Unit) -> Unit) {
         val place = look
         look = Look.of(place.world, dark, question = true)
         val line = if (look.world == World.TONIC) look.text else look.accent
@@ -1061,7 +1029,7 @@ class MainActivity : ComponentActivity() {
             background = solid(look.bg, maxOf(look.ctaRadius, 10), line, 3)
         }
         board.addView(heading(title))
-        board.addView(label(message, sizeBody, look.sub, bodyLeading = true))
+        message?.let { board.addView(label(it, sizeBody, look.sub, bodyLeading = true)) }
         val dialog = AlertDialog.Builder(this).create()
         board.buttons { dialog.dismiss() }
         val sheet = column(side = 0)
@@ -1220,6 +1188,8 @@ class MainActivity : ComponentActivity() {
         // In a shallow window, scroll the header with the prompt to leave room for answers.
         val shallow = resources.configuration.screenHeightDp < 480
         val headerBelowArt = largeText || paper || shallow
+        // レベルは動くときに見せる。答える前は、問いを先に読めるように場所だけ空けておく。
+        barRow.visibility = if (sAnswered) View.VISIBLE else View.INVISIBLE
         header.addView(barRow, LinearLayout.LayoutParams(
             if (paper) ViewGroup.LayoutParams.MATCH_PARENT else headWidth, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -1518,6 +1488,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (miniBar != null) {
+            (miniBar.root.parent as View).visibility = View.VISIBLE
             val endProgress = LevelSystem.progressInLevel(store.xp, levelNow)
             val startProgress = LevelSystem.progressInLevel(xpBefore, levelBefore)
             miniBar.animate(startProgress, endProgress, levelNow > levelBefore) {
@@ -1619,12 +1590,9 @@ class MainActivity : ComponentActivity() {
             else -> "正解は「${item.choices[item.answerIndex]}」"
         }
         feedback.addView(heading(headline, look.accent))
-        if (correct && sStreak >= 2 && xpGain > 0)
-            feedback.addView(label("${sStreak}連続正解！", sizeSmall, look.accent))
         if (correct && xpGain > 0) {
-            val xpLabel = label("+${xpGain} ポイント", sizeBody, look.text)
-            feedback.addView(xpLabel, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            val streak = if (sStreak >= 2) "　${sStreak}連続正解" else ""
+            feedback.addView(label("+$xpGain ポイント$streak", sizeSmall, look.sub))
         }
         val explanation = label(q.explanation, sizeBody, look.text, bodyLeading = true)
         feedback.addView(explanation)
@@ -1649,26 +1617,26 @@ class MainActivity : ComponentActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
 
-        val details = secondaryButton("詳しく見る") {
+        val details = quietButton("詳しく見る") {
             val reference = QuestionSources.referenceFor(q)
             val prefix = if (reference.isSource) "出典" else "関連資料"
-            notice("解説", q.explanation) { close ->
-                addView(applicationCards(listOf(q)), matchWrap(12))
-                if (store.notebookFound) addView(notebookButton({
-                    book.genreTip(q.category, currentLevel())
-                }, "仲間の攻略メモ"), matchWrap(8))
-                if (store.notebookFound) addView(quietButton("自分のページに貼る") {
-                    NotebookScreen(this@MainActivity, book, currentLevel()).attach(q)
-                })
-                if (!reference.isSource) addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
+            // 解説は問題の画面で読めるので、ここでは繰り返さない。
+            notice("もっと詳しく") { close ->
+                addView(applicationCards(listOf(q)), matchWrap(4))
                 addView(secondaryButton("${prefix}を開く　${reference.title}") {
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(reference.url)))
                     } catch (_: ActivityNotFoundException) {
                         Toast.makeText(this@MainActivity, "ブラウザが見つかりません", Toast.LENGTH_SHORT).show()
                     }
-                }, matchWrap(12))
-                addView(quietButton("閉じる") { close() }, matchWrap(6))
+                }, matchWrap(16))
+                if (!reference.isSource) addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
+                if (store.notebookFound) addView(pairedActions(notebookButton({
+                    book.genreTip(q.category, currentLevel())
+                }, "仲間の攻略メモ", quiet = true), quietButton("自分のページに貼る") {
+                    NotebookScreen(this@MainActivity, book, currentLevel()).attach(q)
+                }), matchWrap(8))
+                addView(quietButton("閉じる") { close() })
             }
         }.apply { visibility = View.GONE }
     }
@@ -1738,7 +1706,6 @@ class MainActivity : ComponentActivity() {
         val prompt = label(q.scene, sizeBody, look.text, bodyLeading = true)
         prompt.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         panel.addView(prompt, matchWrap(4))
-        panel.addView(label("心の中でひと言。迷ったらヒントを。", sizeSmall, look.sub))
         val hint = label(q.recallHint, sizeBody, look.text).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -1797,13 +1764,18 @@ class MainActivity : ComponentActivity() {
     private fun applicationCards(items: List<Question>, tally: TextView? = null): LinearLayout {
         val box = column(side = 0)
         var index = 0
+        // お知らせの中でも、作り直したカードの色を最初と揃える。
+        val board = look
         fun render() {
+            val place = look
+            look = board
             box.removeAllViews()
             val q = items[index]
             val position = if (items.size > 1) "${index + 1}/${items.size}" else ""
             val card = recallPrompt(q, position)
             box.addView(card, matchWrap())
             if (box.isAttachedToWindow) card.revealInScroll()
+            var search: Button? = null
             if (tally != null) {
                 fun useLabel() = if (q.id in store.usedIds()) "使えた記録を取り消す" else "実生活で使えたと記録"
                 lateinit var record: Button
@@ -1814,7 +1786,7 @@ class MainActivity : ComponentActivity() {
                     record.text = useLabel()
                 }
                 box.addView(record)
-                if (items.size > 1) box.addView(quietButton("使った場面を探す") {
+                if (items.size > 1) search = quietButton("使った場面を探す") {
                     notice("学んだジャンル", "実際に使った場面を選べます") { close ->
                         items.groupBy { it.category }.forEach { (name, group) ->
                             addView(choiceButton("$name　${group.size}問") {
@@ -1835,12 +1807,16 @@ class MainActivity : ComponentActivity() {
                         }
                         addView(quietButton("閉じる") { close() })
                     }
-                })
+                }
             }
-            if (items.size > 1) box.addView(quietButton(if (index == items.lastIndex) "最初の場面に戻る" else "次の場面へ") {
-                index = (index + 1) % items.size
-                render()
-            })
+            if (items.size > 1) {
+                val next = quietButton(if (index == items.lastIndex) "最初の場面に戻る" else "次の場面へ") {
+                    index = (index + 1) % items.size
+                    render()
+                }
+                box.addView(search?.let { pairedActions(it, next) } ?: next)
+            }
+            look = place
         }
         render()
         return box
@@ -1889,7 +1865,8 @@ class MainActivity : ComponentActivity() {
                 sXp == 0 && sCorrect > 0 -> "復習予定外の練習は加点なし"
                 else -> "+$sXp ポイント"
             },
-            if (skipped > 0) "スキップ ${skipped}問" else null
+            if (skipped > 0) "スキップ ${skipped}問" else null,
+            if (attempted > 0 && sMode == 0) "今日の分は完了" else null
         )
         main.addView(label(summary.joinToString("　"), sizeSmall, look.sub), matchWrap(6))
         if (escaped) {
@@ -1903,15 +1880,8 @@ class MainActivity : ComponentActivity() {
         val afterGrads = currentGradsSnapshot()
         val rest = column(top = 14, bottom = 20)
         if (store.notebookFound) {
-            if (book.seen.isEmpty() && newLevel < 100)
-                rest.addView(voice("そんならくがきちょう、放っておけば？"))
             if (escaped) main.addView(notebookButton({ "win" }, "仲間の最後のページを開く"), matchWrap(8))
             else rest.addView(notebookButton(), matchWrap(6))
-        }
-        val recap = learningRecap(sItems.map { it.q }, sResults)
-        if (recap.isNotEmpty()) {
-            rest.addView(heading("今日のおさらい", look.accent))
-            rest.addView(applicationCards(recap), matchWrap(4))
         }
         // 管理人の独り言は、言葉ができたときだけ出す。「考え中」は出さない。
         // できなければ、上の台詞だけが残る。
@@ -1950,45 +1920,47 @@ class MainActivity : ComponentActivity() {
         owlRow.addView(owlView, LinearLayout.LayoutParams(portraitSize, portraitSize))
         val owlTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
         val branchReady = !escaped && OwlGrowth.canBranch(newLevel) && form.path == OwlGrowth.PATH_NONE
-        val stageName = OwlGrowth.stageName(form.stage, form.path)
-        when {
-            evolved -> {
-                owlTexts.addView(heading("管理人が変装した！", look.accent))
-                owlTexts.addView(label("$stageName になった", sizeBody, look.text))
-            }
-            branchReady -> owlTexts.addView(label("管理人：$stageName", sizeBody, look.text))
-            else -> {
-                owlTexts.addView(label("管理人：$stageName", sizeBody, look.text))
-                val next = OwlGrowth.nextStageLevel(newLevel)
-                owlTexts.addView(label(if (next != null) "Lv. $next で変装" else "最終形", sizeSmall, look.sub))
-            }
+        if (evolved) {
+            owlTexts.addView(heading("管理人が変装した！", look.accent))
+            owlTexts.addView(label("${OwlGrowth.stageName(form.stage, form.path)} になった", sizeBody, look.text))
         }
         // v0.18.0 (案5): Lv.40 / Lv.50 earn the owl a new accessory.
         if (OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel))
             owlTexts.addView(label("新しい飾りがついた！", sizeSmall, look.accent))
         owlRow.addView(owlTexts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val celebrate = branchReady || evolved || OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel)
-        (if (celebrate) main else rest).addView(owlRow, matchWrap(10))
+        // 姿が変わった日だけ見せる。選べる日は、選択肢そのものが新しい姿を見せる。
+        val newLook = evolved || OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel)
+        if (newLook && !branchReady) main.addView(owlRow, matchWrap(10))
         if (branchReady) {
             main.addView(heading("管理人の変装を選ぶ"), matchWrap(8))
             main.addView(evolutionOptions(form) { showResult() }, matchWrap(6))
-            main.addView(label("あとでホームのフクロウから変更できます", sizeSmall, look.sub), matchWrap(6))
         }
-        Questions.categories.forEachIndexed { idx, cat ->
+        // 結果には卒業だけを出し、ジャンルごとの点数は内訳にまとめる。
+        val scores = Questions.categories.mapIndexedNotNull { idx, cat ->
             val answered = sItems.indices.filter { sItems[it].q.category == cat && sResults.getOrNull(it) != '-' }
-            if (answered.isEmpty()) return@forEachIndexed
+            if (answered.isEmpty()) return@mapIndexedNotNull null
             val graduated = afterGrads[idx] - sStartGrads.getOrElse(idx) { afterGrads[idx] }
-            // A single genre already has its score in the heading.
-            val score = if (answered.size == attempted) null else {
-                val correct = answered.count { sResults.getOrNull(it) == '1' }
-                "${answered.size}問中 ${correct}問正解"
-            }
-            rest.addView(genreRow(cat, score, graduated))
+            if (graduated > 0) rest.addView(genreRow(cat, null, graduated))
+            val correct = answered.count { sResults.getOrNull(it) == '1' }
+            cat to "${answered.size}問中 ${correct}問正解"
         }
-
-
-        if (attempted > 0 && sMode == 0)
-            rest.addView(label("今日の分は完了", sizeBody, look.sub), matchWrap(12))
+        val recap = learningRecap(sItems.map { it.q }, sResults)
+        val more = listOfNotNull(
+            if (recap.isEmpty()) null else quietButton("今日のおさらい") {
+                notice("今日のおさらい") { close ->
+                    addView(applicationCards(recap), matchWrap(4))
+                    addView(quietButton("閉じる") { close() })
+                }
+            },
+            // A single genre already has its score in the heading.
+            if (scores.size < 2) null else quietButton("ジャンル別の内訳") {
+                notice("ジャンル別の内訳") { close ->
+                    scores.forEach { (cat, score) -> addView(genreRow(cat, score, 0)) }
+                    addView(quietButton("閉じる") { close() }, matchWrap(8))
+                }
+            })
+        if (more.size == 2) rest.addView(pairedActions(more[0], more[1]), matchWrap(8))
+        else more.forEach { rest.addView(it, matchWrap(8)) }
 
         val page = HeroPage(this, hero, main, rest).apply {
             minHero = 0.18f
@@ -2098,13 +2070,8 @@ class MainActivity : ComponentActivity() {
         val main = column(top = 14, bottom = 8)
         val saved = store.loadSession()?.takeIf { !it.counted && it.index < it.items.size }
         if (due.isEmpty()) {
-            val status = when {
-                weak.isNotEmpty() -> "今日の復習はありません"
-                saved != null -> "途中のセットがあります"
-                states.isEmpty() -> "まずは気軽にひとセット"
-                else -> "今日の復習はありません"
-            }
-            main.addView(heading(status).apply { gravity = Gravity.CENTER_HORIZONTAL }, matchWrap())
+            // 水晶玉の「なし」は文字を大きくしても変わらないので、そのときだけ本文でも伝える。
+            if (largeText) main.addView(heading("今日の復習はありません"))
         } else if (largeText) {
             main.addView(heading("今日の復習　${due.size}問"))
         }
@@ -2131,29 +2098,28 @@ class MainActivity : ComponentActivity() {
         main.addView(voice(prediction))
         if (reviews.spotCheck != null) main.addView(label("覚えた問題が、今日は1問だけ戻っています", sizeSmall, look.sub), matchWrap(6))
         val rest = column(top = 4, bottom = 20)
-        val help = "間違えた問題は翌日以降に出ます。3回続けて正解すると卒業です。"
-        if (weak.isNotEmpty()) {
-            if (due.isNotEmpty()) main.addView(label("まずは下の「復習する」へ", sizeSmall, look.sub), matchWrap(6))
-            rest.addView(heading("自由練習　全${weak.size}問"), matchWrap(14))
-            if (due.isNotEmpty()) {
-                rest.addView(quietButton("もう一度練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, matchWrap(6))
+        val cycle = "間違えた問題は翌日以降に出ます。3回続けて正解すると卒業です。"
+        val guide = quietButton("復習のしくみ") {
+            notice("復習のしくみ", cycle) { close ->
+                if (weak.isNotEmpty()) addView(label("予定日より前の正解は、卒業までの回数に含みません。", sizeBody, look.sub, bodyLeading = true))
+                if (store.notebookFound) addView(notebookButton({
+                    book.available(level).lastOrNull { it.section == "覚える工夫" }?.id
+                }, "仲間の覚え方を読む"), matchWrap(12))
+                addView(quietButton("閉じる") { close() }, matchWrap(4))
             }
-            weak.groupingBy { it.category }.eachCount().entries.take(3).forEach { (category, count) ->
-                rest.addView(label("$category　${count}問", sizeSmall, look.sub), matchWrap(6))
-            }
-            rest.addView(label("予定日より前の正解は、卒業までの回数に含みません。", sizeSmall, look.sub), matchWrap(10))
         }
-        if (store.notebookFound) rest.addView(notebookButton({
-            book.available(level).lastOrNull { it.section == "覚える工夫" }?.id
-        }, "仲間の覚え方を読む"), matchWrap(8))
-        rest.addView(label(help, if (weak.isEmpty()) sizeBody else sizeSmall, look.sub, bodyLeading = true),
-            matchWrap(if (weak.isEmpty()) 4 else 16))
+        when {
+            // 初めての人には、押さなくても読めるように出しておく。
+            states.isEmpty() -> rest.addView(label(cycle, sizeBody, look.sub, bodyLeading = true))
+            due.isNotEmpty() && weak.isNotEmpty() -> rest.addView(pairedActions(
+                quietButton("もう一度練習（${minOf(weak.size, 5)}問）") { requestSession(1) }, guide), matchWrap(8))
+            else -> rest.addView(guide, matchWrap(8))
+        }
         setPage(HeroPage(this, hero, main, rest).apply {
             minHero = 0.2f
             maxHero = when {
                 largeText -> 0.26f
-                due.isEmpty() -> 0.34f
-                else -> 0.4f
+                else -> 0.5f
             }
         }, hero, actions)
     }
@@ -2183,8 +2149,7 @@ class MainActivity : ComponentActivity() {
         hero.lettering("カテゴリ", 20f, 16f, 110f, 34f, 24f, type.words(World.WHEEL), look.text)
         val main = column(top = 12, bottom = 8)
         main.addView(voice(Warden.at(level).wheel))
-        main.addView(caption("ゴンドラでジャンルを選ぶ"))
-        main.addView(secondaryButton("一覧から選ぶ") {
+        val list = secondaryButton("一覧から選ぶ") {
             notice("ジャンルを選ぶ", "覚えた問題数 / 全問題数") { close ->
                 Questions.categories.forEachIndexed { i, genre ->
                     val prefix = if (i == pickedGenre) "✓ " else ""
@@ -2196,10 +2161,10 @@ class MainActivity : ComponentActivity() {
                 }
                 addView(quietButton("キャンセル") { close() }, matchWrap(4))
             }
-        }, matchWrap(4))
-        if (store.notebookFound) main.addView(notebookButton({
+        }
+        main.addView(if (store.notebookFound) pairedActions(list, notebookButton({
             book.genreTip(Questions.categories[pickedGenre], level)
-        }, "この分野の仲間のメモ"), matchWrap(4))
+        }, "仲間のメモ")) else list, matchWrap(12))
         setPage(HeroPage(this, hero, main, null).apply { minHero = 0.6f }, hero, start)
     }
 
