@@ -66,7 +66,8 @@ class UiVerificationTest {
         click(b, "大人としてホームへ")
         assertTrue(texts(b).any { Warden.DEFEATED.home in it })
         capture(b, "warden-free")
-        click(b, "夢の遊園地の掟")
+        click(b, "園の案内")
+        pressInNotice("夢の遊園地の掟")
         val rules = ShadowAlertDialog.getLatestAlertDialog()
         assertTrue(allViews(rules.window!!.decorView).filterIsInstance<TextView>().any { Warden.SURRENDER in it.text })
         pressInNotice("閉じる")
@@ -129,49 +130,61 @@ class UiVerificationTest {
         click(a, "次へ")
         click(a, "部長が申されました")
         click(a, "結果を見る")
-        assertTrue(texts(a).contains("今日のおさらい"))
-        fun visible(text: String) = allViews(a.window.decorView).filterIsInstance<TextView>()
-            .any { it.text == text && it.isShown }
+        click(a, "今日のおさらい")
+        var board = ShadowAlertDialog.getLatestAlertDialog()
+        fun visible(text: String) = allViews(board.window!!.decorView).filterIsInstance<TextView>()
+            .any { it.text == text && shown(it) }
+        fun press(text: String) {
+            allViews(board.window!!.decorView).first { it is Button && it.text.toString() == text && shown(it) }.performClick()
+            settle(a)
+        }
         val first = Questions.byId("keigo1")!!
         assertTrue(visible(first.scene))
         assertFalse(visible(first.explanation))
         val xp = store.xp
         assertFalse(visible(first.recallHint))
-        click(a, "ヒント")
+        press("ヒント")
         assertTrue(visible(first.recallHint))
         assertFalse(visible(first.applicationAnswer))
-        click(a, "答え合わせ")
+        press("答え合わせ")
         assertTrue(visible(first.everydayUse))
         assertFalse(visible(first.recallHint))
-        click(a, "言えた")
+        press("言えた")
         assertEquals(today + 1, store.recallDay(first.id))
-        click(a, "次の場面へ")
+        press("次の場面へ")
         assertFalse(visible(first.explanation))
         assertFalse(visible(first.everydayUse))
-        click(a, "答え合わせ")
+        press("答え合わせ")
         val trade = Questions.byId("econ4")!!
         assertTrue(visible(trade.applicationAnswer))
         assertFalse(visible(trade.explanation))
-        click(a, "元の問題と比べる")
+        press("元の問題と比べる")
         val dialog = ShadowAlertDialog.getLatestAlertDialog()
         assertTrue(allViews(dialog.window!!.decorView).filterIsInstance<TextView>().any { it.text == trade.explanation })
         pressInNotice("場面に戻る")
         assertTrue(visible(trade.applicationAnswer))
-        click(a, "まだだった")
+        press("まだだった")
         assertEquals(today + 1, store.recallDay(trade.id))
-        click(a, "言えた")
+        press("言えた")
         assertEquals(today + 7, store.recallDay(trade.id))
         assertTrue(store.usedIds().isEmpty())
+        press("閉じる")
+        click(a, "ジャンル別の内訳")
+        assertEquals(2, allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+            .count { it is TextView && it.text.contains("問中") })
+        pressInNotice("閉じる")
         click(a, "学習を終える")
-        click(a, "使った場面を探す")
+        click(a, "思い出す練習")
+        board = ShadowAlertDialog.getLatestAlertDialog()
+        press("使った場面を探す")
         pressInNotice("経済・ニュース　1問")
         pressInNotice(Questions.byId("econ4")!!.scene)
         settle(a)
         assertTrue(visible(Questions.byId("econ4")!!.scene))
-        click(a, "実生活で使えたと記録")
+        press("実生活で使えたと記録")
         assertTrue("econ4" in ProgressStore(a).usedIds())
         assertEquals(1, store.usedIds().size)
-        click(a, "使えた記録を取り消す")
+        press("使えた記録を取り消す")
         assertTrue(store.usedIds().isEmpty())
         assertEquals(xp, store.xp)
     }
@@ -219,6 +232,10 @@ class UiVerificationTest {
         allViews(notice.window!!.decorView).first { it is TextView && it.text.toString() == label }.performClick()
         assertFalse("the notice stays open after $label", notice.isShowing)
     }
+
+    /** ダイアログは窓に付いていても isShown が親の状態に左右されるので、自分から上の表示だけを見る。 */
+    private fun shown(v: View): Boolean =
+        generateSequence(v) { it.parent as? View }.all { it.visibility == View.VISIBLE }
 
     private fun allViews(root: View): List<View> {
         val out = ArrayList<View>()
@@ -286,14 +303,16 @@ class UiVerificationTest {
     fun aiDiagnosticsScreenOpensFromHomeChip() {
         val first = launch()
         assertFalse("cheer-on first launch must not offer the AI screen (texts=${texts(first)})",
-            texts(first).any { it.contains("端末AI") || it.contains("管理人の独り言について") })
+            texts(first).any { it.contains("端末AI") })
+        click(first, "園の案内")
+        assertFalse(allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+            .any { it is TextView && it.text.toString() == "管理人の独り言" })
+        pressInNotice("閉じる")
         ProgressStore(first).sessionsDone = 1
         first.finish()
         val activity = launch()
-        val chip = allViews(activity.window.decorView).filterIsInstance<TextView>()
-            .firstOrNull { it.text.toString() == "管理人の独り言について" }
-        assertTrue("AI chip not found after one session (texts=${texts(activity)})", chip != null)
-        chip!!.performClick()
+        click(activity, "園の案内")
+        pressInNotice("管理人の独り言")
         settle(activity)
         // Robolectric には AICore が無い。落ちずに、平易な状態表示になること。
         // 例外のクラス名は画面に出さない。
@@ -328,9 +347,9 @@ class UiVerificationTest {
         repeat(5) { click(a, "とばす\n間違えたことにはなりません") }
         val gate = allViews(root).filterIsInstance<GateScene>().single()
         assertTrue(gate.height < root.height * 0.4f)
-        val owl = allViews(root).filterIsInstance<OwlPortrait>().first()
-        assertTrue("growth should be visible", owl.getGlobalVisibleRect(bounds))
-        assertEquals(owl.height, bounds.height())
+        val level = allViews(root).filterIsInstance<LevelMeter>().single { it.isShown }
+        assertTrue("growth should be visible", level.getGlobalVisibleRect(bounds))
+        assertEquals(level.height, bounds.height())
     }
 
     @Test
@@ -365,7 +384,10 @@ class UiVerificationTest {
         SystemClock.setCurrentTimeMillis(
             java.time.Instant.parse("2026-11-29T08:00:00Z").toEpochMilli())
         val activity = launch()
-        assertTrue(texts(activity).contains("今日は何の日"))
+        click(activity, "園の案内")
+        assertTrue(allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+            .any { it is TextView && it.text.startsWith("今日は何の日") })
+        pressInNotice("閉じる")
         assertButtonFullyVisible(activity, "今日の5問をはじめる")
         click(activity, "今日の5問をはじめる")
         click(activity, "ホーム")
@@ -492,7 +514,6 @@ class UiVerificationTest {
         click(reopened, "結果を見る")
         assertTrue(texts(reopened).containsAll(listOf("レベルアップ！", "Lv. 2")))
         assertEquals(1, texts(reopened).count { it.contains("問中") && it.contains("正解") })
-        assertTrue(texts(reopened).contains(question.category))
         capture(reopened, "level-up")
     }
 
@@ -624,7 +645,8 @@ class UiVerificationTest {
         val a = launch()
         assertNoCollapse(a, "今日の5問", "今日の5問をはじめる")
         assertTrue(texts(a).contains(Warden.WELCOME))
-        click(a, "夢の遊園地の掟")
+        click(a, "園の案内")
+        pressInNotice("夢の遊園地の掟")
         pressInNotice("閉じる")
         settle(a)
         capture(a, "home")
@@ -1096,7 +1118,7 @@ class UiVerificationTest {
         val saved = ProgressStore(quiz).loadSession()
         click(quiz, "詳しく見る")
         val details = allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
-        assertTrue(details.filterIsInstance<TextView>().any { it.text == question.explanation })
+        assertFalse("the reason is already on the question", details.filterIsInstance<TextView>().any { it.text == question.explanation })
         details.filterIsInstance<Button>().single {
             it.text.startsWith("出典を開く") || it.text.startsWith("関連資料を開く")
         }.performClick()

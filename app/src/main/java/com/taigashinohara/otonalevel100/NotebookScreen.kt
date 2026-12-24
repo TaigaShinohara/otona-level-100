@@ -84,21 +84,21 @@ internal class NotebookScreen(
 
     private fun journalIndex() {
         start("自分のページ") { resumePage() }
-        add(text("書いた内容はこの端末だけに保存します。ほかの人には届きません。", 15))
+        add(text("この端末だけに保存します。", 15))
         add(button("新しく書く", true) { edit(journal.newPage(level)) })
         val progress = ProgressStore(context)
         val learned = progress.allStates().keys
         if (learned.isNotEmpty()) {
-            add(button("学んだ問題を貼る") { picker(learned) })
+            add(row("学んだ問題を貼る") { picker(learned) })
             val used = progress.usedIds()
-            if (used.isNotEmpty()) add(button("暮らしで使えた記録") { picker(used) })
+            if (used.isNotEmpty()) add(row("暮らしで使えた記録") { picker(used) })
         }
         for (draft in listOf(true, false)) {
             val entries = journal.entries(draft)
             if (entries.isNotEmpty()) add(text(if (draft) "下書き" else "私の記録", 20))
             entries.forEach { entry ->
                 val preview = entry.body.ifBlank { Questions.byId(entry.question)?.prompt.orEmpty() }.take(30)
-                add(button(entry.heading + "　" + stamp(entry) + "\n" + preview) {
+                add(row(entry.heading + "　" + stamp(entry) + "\n" + preview) {
                     if (draft) edit(entry) else readEntry(entry)
                 })
             }
@@ -109,11 +109,11 @@ internal class NotebookScreen(
         start(genre ?: "分野を選ぶ") { if (genre == null) journalIndex() else picker(ids) }
         val groups = ids.mapNotNull(Questions::byId).groupBy { it.category }
         if (genre == null) groups.forEach { (category, rows) ->
-            add(button("$category　${rows.size}問") { picker(ids, category) })
+            add(row("$category　${rows.size}問") { picker(ids, category) })
         } else groups[genre].orEmpty().forEach { q ->
-            add(button(q.scene) { attach(q) })
+            add(row(q.scene) { attach(q) })
         }
-        add(button("自分のページへ") { journalIndex() })
+        add(plain("自分のページへ") { journalIndex() })
     }
 
     private fun clipping(id: String) {
@@ -140,8 +140,7 @@ internal class NotebookScreen(
         add(text("― " + entry.name.ifBlank { "匿名" }, 15, hex(entry.pen.ink)))
         val draft = journal.entries(true).find { it.id == entry.id }
         add(button(if (draft == null) "編集する" else "下書きを再開") { edit(draft ?: entry) })
-        add(button("記録を削除") { confirmDelete(entry, false) })
-        add(button("自分のページへ") { journalIndex() })
+        add(pair(plain("自分のページへ") { journalIndex() }, plain("記録を削除") { confirmDelete(entry, false) }))
     }
 
     private fun confirmDelete(entry: JournalEntry, draft: Boolean) {
@@ -187,8 +186,16 @@ internal class NotebookScreen(
         body.gravity = Gravity.TOP
         body.setTextColor(hex(entry.pen.ink))
         val pens = Writer.entries.take(5)
-        add(text("筆記用具", 15))
-        val selector = RadioGroup(context)
+        val selector = RadioGroup(context).apply { visibility = View.GONE }
+        fun toolLabel() = "筆記用具　${entry.pen.tool}"
+        lateinit var tool: Button
+        tool = row(toolLabel()) {
+            val opening = selector.visibility != View.VISIBLE
+            selector.visibility = if (opening) View.VISIBLE else View.GONE
+            tool.text = toolLabel() + if (opening) "　▲" else "　▼"
+        }
+        tool.text = toolLabel() + "　▼"
+        add(tool)
         pens.forEach { pen ->
             val radio = RadioButton(context).apply {
                 id = View.generateViewId()
@@ -201,6 +208,8 @@ internal class NotebookScreen(
                     if (checked) {
                         update(entry.copy(pen = pen))
                         body.setTextColor(hex(pen.ink))
+                        selector.visibility = View.GONE
+                        tool.text = toolLabel() + "　▼"
                     }
                 }
             }
@@ -215,8 +224,8 @@ internal class NotebookScreen(
                 readEntry(entry)
             }
         })
-        add(button("下書きを保存して戻る") { update(entry); journalIndex() })
-        add(button("下書きを破棄") { confirmDelete(entry, true) })
+        add(plain("下書きを保存して戻る") { update(entry); journalIndex() })
+        add(plain("下書きを破棄") { confirmDelete(entry, true) })
     }
 
     private fun sizeWindow() {
@@ -252,6 +261,19 @@ internal class NotebookScreen(
                 }, null)
             setOnClickListener { action() }
         }
+    /** 主な操作から一歩引いた操作。塗りも枠も付けない。 */
+    private fun plain(title: String, action: () -> Unit) = button(title, action = action).apply {
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(hex("#CB8B42")), null, Color.WHITE.toDrawable())
+    }
+    private fun row(title: String, action: () -> Unit) = plain(title, action).apply {
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        textSize = 17f
+    }
+    private fun pair(first: View, second: View) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(first, weight()); addView(second, weight())
+    }
     private fun add(view: View, height: Int = WRAP_CONTENT) {
         sheet.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, height).apply { topMargin = dp(9) })
     }
@@ -284,29 +306,30 @@ internal class NotebookScreen(
     }
     private fun index(stars: Boolean = false, selected: String? = null) {
         start(selected ?: if (stars) "しおり" else "もくじ") { if (selected == null) resumePage() else index() }
-        add(button("続きから読む") { resumePage() })
         if (!stars && selected == null) pages.find { it.id == previousPage && it.id != current }?.let { previous ->
-            add(button("前回の頁　" + previous.title) { page(previous) })
+            add(row("前回の頁　" + previous.title) { page(previous) })
         }
         if (!stars) pages.firstOrNull { it.id !in book.seen }?.let { unread ->
             add(button("未読へ　" + unread.title, true) { page(unread) })
         }
+        add(row("続きから読む") { resumePage() })
         val shown = pages.filter { (!stars || it.id in book.stars) && (selected == null || it.section == selected) }
         if (shown.isEmpty()) add(text("気になるページの「しおりを挟む」を押すと、ここに残せます。"))
         for ((section, group) in shown.groupBy { it.section }) {
             if (!stars && selected == null) {
-                val mark = if (group.any { it.id !in book.seen }) "　● 未読" else ""
+                val mark = if (group.any { it.id !in book.seen }) "　●" else ""
                 val heading = if (section.startsWith("第")) "　" + group.first().title else ""
-                add(button(section + heading + mark) { index(selected = section) })
+                add(row(section + heading + mark) { index(selected = section) }.apply {
+                    if (mark.isNotEmpty()) contentDescription = "$section$heading　未読あり"
+                })
                 continue
             }
             if (stars) add(text(section, 19))
             for (leaf in group) {
                 val mark = if (leaf.id in book.seen) "" else "未読　"
-                add(button(mark + leaf.title) { page(leaf) })
+                add(row(mark + leaf.title) { page(leaf) })
             }
         }
-        add(text("仲間の記録は物語のために書かれたものです。実際の投稿や通信はありません。",14))
     }
 
     private fun resumePage() = page(pages.find { it.id == current } ?: pages.first())
@@ -359,7 +382,7 @@ internal class NotebookScreen(
                 practice.invoke(short)
             })
         }
-        if (cover) add(text("物語に登場する仲間たちの記録です。通信は行いません。",14))
+        if (cover) add(text("仲間の記録は物語です。実際の投稿や通信はありません。",14))
         fun move(step: Int) {
             val next = list.getOrNull(pos + step) ?: return
             page(next)
@@ -370,17 +393,17 @@ internal class NotebookScreen(
             if (next.id != "found" && next.id != "blank") Sounds.play(context, Sfx.PAPER, .45f)
         }
         turn = ::move
-        add(text("${leaf.section}　·　${pos+1} / ${list.size}", 14))
         val row = LinearLayout(context)
         if (!cover) row.addView(button("前の頁") { move(-1) }, weight())
         if (pos < list.lastIndex) row.addView(button(if (cover) "表紙をめくる" else "次の頁", true) { move(1) }, weight())
         else row.addView(button("もくじへ", true) { index() }, weight())
         add(row)
-        add(button(if (leaf.id in book.stars) "しおりを外す" else "しおりを挟む") {
-            Sounds.play(context, Sfx.PEEL, .5f)
-            book.star(leaf.id)
-            page(leaf)
-        })
+        add(pair(text("${pos+1} / ${list.size}", 14).apply { gravity = Gravity.CENTER },
+            plain(if (leaf.id in book.stars) "しおりを外す" else "しおりを挟む") {
+                Sounds.play(context, Sfx.PEEL, .5f)
+                book.star(leaf.id)
+                page(leaf)
+            }))
     }
 
     override fun onStop() {

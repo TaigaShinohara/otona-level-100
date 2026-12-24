@@ -138,6 +138,11 @@ class ParkLookTest {
         settle(a)
     }
 
+    private fun tapNotice(text: String) {
+        val board = requireNotNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()).window!!.decorView
+        all(board).first { it is android.widget.TextView && it.text.toString() == text }.performClick()
+    }
+
     private fun progress(s: ProgressStore) {
         s.xp = 1000; s.levelFloor = 18; s.sessionsDone = 12; s.lastDailyDay = ProgressStore.today() - 1
         val today = ProgressStore.today()
@@ -174,7 +179,7 @@ class ParkLookTest {
         notice("park-notice1$suffix", "復習", "もう一度練習（4問）")
         notice("park-notice2$suffix", "カテゴリ", "ことわざ。", "ことわざに挑戦")
         notice("park-genre-list$suffix", "カテゴリ", "一覧から選ぶ")
-        screen("park-warden$suffix", ::progress) { tap(it, "管理人の独り言について") }
+        screen("park-warden$suffix", ::progress) { tap(it, "園の案内"); tapNotice("管理人の独り言") }
         screen("park-home$suffix", ::progress)
         screen("park-review$suffix", ::progress) { tap(it, "復習") }
         screen("park-wheel$suffix", ::progress) { tap(it, "カテゴリ"); tap(it, "ことわざ。") }
