@@ -70,7 +70,7 @@ class SfxTest {
         Sounds.play(a, Sfx.GRADUATE)
         Sounds.play(a, Sfx.CORRECT_A)
         pool.notifyResourceLoaded(Sfx.GRADUATE.res, true)
-        audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+        audio.ringerMode = AudioManager.RINGER_MODE_SILENT
         pool.notifyResourceLoaded(Sfx.CORRECT_A.res, true)
         audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
         Sounds.play(a, Sfx.CARD_FLIP)
@@ -121,9 +121,11 @@ class SfxTest {
     }
 
     @Test
-    fun mannerModeKeepsTheWholeSetQuiet() {
+    fun vibrateModeSoundsLikeNormalMode() {
         val heard = playSet(AudioManager.RINGER_MODE_VIBRATE)
-        assertEquals(0, Sfx.entries.sumOf { heard(it) })
+        assertEquals(1, heard(Sfx.CORRECT_A))
+        assertEquals(1, heard(Sfx.STAR))
+        assertEquals(1, heard(Sfx.CORRECT_C))
     }
 
     @Test

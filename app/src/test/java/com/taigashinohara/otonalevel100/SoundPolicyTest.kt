@@ -10,7 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** SEは通常モードでのみ再生する。 */
+/** SEはサイレント以外で再生する。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SoundPolicyTest {
@@ -23,10 +23,10 @@ class SoundPolicyTest {
     }
 
     @Test
-    fun vibrateModeMutesSound() {
+    fun vibrateModeAllowsSound() {
         val context = RuntimeEnvironment.getApplication()
         ringer(context).ringerMode = AudioManager.RINGER_MODE_VIBRATE
-        assertFalse(SoundPolicy.allowsSound(context))
+        assertTrue(SoundPolicy.allowsSound(context))
     }
 
     @Test

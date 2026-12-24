@@ -8,12 +8,12 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * BGMを鳴らすかどうか。SEと同じく通常モードのときだけ。
+ * BGMを鳴らすかどうか。SEと同じく、サイレントのときだけ消し、バイブでは鳴らす。
  * そのうえで、スマホがすでに音楽を流しているときは鳴らさない（聴いている音楽の上に重ねない）。
  */
 object MusicPolicy {
     fun allows(ringerMode: Int, otherMusicPlaying: Boolean): Boolean =
-        ringerMode == AudioManager.RINGER_MODE_NORMAL && !otherMusicPlaying
+        ringerMode != AudioManager.RINGER_MODE_SILENT && !otherMusicPlaying
 
     fun allowsMusic(context: Context): Boolean = try {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -58,7 +58,7 @@ object Music {
         if (prepared) play(p)
     }
 
-    /** 開いている間に着信モードが変わったとき。マナーモードなら止め、通常モードに戻れば続きから流す。 */
+    /** 開いている間に着信モードが変わったとき。サイレントなら止め、バイブか通常モードに戻れば続きから流す。 */
     fun followRinger(context: Context) {
         if (SoundPolicy.allowsSound(context)) start(context) else pause()
     }
