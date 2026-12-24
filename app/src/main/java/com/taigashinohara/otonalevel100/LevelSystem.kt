@@ -225,18 +225,18 @@ object OwlGrowth {
     }
 
     fun stageName(stage: Int, path: Int): String = when (stage) {
-        0 -> "たまご"
-        1 -> "ヒナ"
-        2 -> "わかば"
+        0 -> "たまご姿"
+        1 -> "ヒナ姿"
+        2 -> "呼び込み姿"
         3 -> when (path) {
-            PATH_CUTE -> "かわいいオトナ"
-            PATH_COOL -> "かっこいいオトナ"
-            else -> "オトナ"
+            PATH_CUTE -> "おめかし姿"
+            PATH_COOL -> "りりしい姿"
+            else -> "支配人姿"
         }
         else -> when (path) {
-            PATH_CUTE -> "まんまるオトナ"
-            PATH_COOL -> "りりしいオトナ"
-            else -> "立派なオトナ"
+            PATH_CUTE -> "おめかし正装"
+            PATH_COOL -> "りりしい正装"
+            else -> "金の蝶ネクタイ姿"
         }
     }
 }

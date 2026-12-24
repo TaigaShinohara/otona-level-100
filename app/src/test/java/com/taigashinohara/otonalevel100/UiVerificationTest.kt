@@ -173,7 +173,7 @@ class UiVerificationTest {
         assertEquals(2, allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
             .count { it is TextView && it.text.contains("問中") })
         pressInNotice("閉じる")
-        click(a, "学習を終える")
+        click(a, "ホームへ戻る")
         click(a, "思い出す練習")
         board = ShadowAlertDialog.getLatestAlertDialog()
         press("使った場面を探す")
@@ -806,7 +806,7 @@ class UiVerificationTest {
             assertTrue("feedback heading is off-screen", headline.getGlobalVisibleRect(rect))
             assertEquals("feedback clipped: ${headline.text}", headline.height, rect.height())
             click(card, "結果を見る")
-            assertButtonFullyVisible(card, "学習を終える")
+            assertButtonFullyVisible(card, "ホームへ戻る")
             capture(card, "narrow-result200")
         } finally {
             RuntimeEnvironment.setFontScale(previous)
@@ -834,7 +834,7 @@ class UiVerificationTest {
                         val t = it.text.toString()
                         t !in tabLabels && t !in setOf(
                             "次へ", "結果を見る", "カードをめくる", "思い出せた", "まだだった",
-                            "とばす\n間違えたことにはなりません", "学習を終える")
+                            "とばす\n間違えたことにはなりません", "ホームへ戻る")
                     } ?: throw AssertionError("no clickable choice on question screen: ${texts(a)}")
                     choice.performClick(); settle(a)
                 }
@@ -844,7 +844,7 @@ class UiVerificationTest {
         assertNoCollapse(a, "今日の分は完了")
         assertFalse("placeholder must not cover the celebration: ${texts(a)}",
             texts(a).any { it.contains("考え中") || it.contains("端末AI") })
-        assertButtonFullyVisible(a, "学習を終える")
+        assertButtonFullyVisible(a, "ホームへ戻る")
         capture(a, "result")
     }
 
