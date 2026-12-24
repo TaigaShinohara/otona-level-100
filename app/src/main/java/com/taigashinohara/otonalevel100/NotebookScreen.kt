@@ -95,7 +95,7 @@ internal class NotebookScreen(
         }
         for (draft in listOf(true, false)) {
             val entries = journal.entries(draft)
-            if (entries.isNotEmpty()) add(text(if (draft) "下書き" else "私の記録", 20))
+            if (entries.isNotEmpty()) add(text(if (draft) "下書き" else "残した記録", 20))
             entries.forEach { entry ->
                 val preview = entry.body.ifBlank { Questions.byId(entry.question)?.prompt.orEmpty() }.take(30)
                 add(row(entry.heading + "　" + stamp(entry) + "\n" + preview) {
@@ -137,7 +137,7 @@ internal class NotebookScreen(
         add(text(stamp(entry), 14))
         clipping(entry.question)
         add(text(entry.body, 18, hex(entry.pen.ink), entry.pen))
-        add(text("― " + entry.name.ifBlank { "匿名" }, 15, hex(entry.pen.ink)))
+        add(text("― " + entry.name.ifBlank { "署名なし" }, 15, hex(entry.pen.ink)))
         val draft = journal.entries(true).find { it.id == entry.id }
         add(button(if (draft == null) "編集する" else "下書きを再開") { edit(draft ?: entry) })
         add(pair(plain("自分のページへ") { journalIndex() }, plain("記録を削除") { confirmDelete(entry, false) }))

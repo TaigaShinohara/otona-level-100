@@ -6,7 +6,7 @@ internal enum class Warden(
     val right: String, val wrong: String, val gate: String,
 ) {
     NURSERY(1, "おちびちゃん", "ずっと子供でいようねぇ。",
-        "よくできまちたねぇ。", "やったぁ！ …あ、残念。", "出口？ お昼寝のあとね。"),
+        "よくできまちたねぇ。", "やったぁ！ ……あ、残念。", "出口？ お昼寝のあとね。"),
     TEASE(11, "背伸びする子", "大人の切符？ 背伸びしても届かないよ。",
         "おや、拾った答えかな？", "お子様券、もう一枚！", "出口はキミにはまだ早いよ。"),
     FLUKE(21, "柵を越えた子", "あの柵、どうやって越えたの？",
@@ -37,12 +37,16 @@ internal enum class Warden(
 
     val review get() = when (this) {
         DEFEATED -> "記憶まで取り戻しに？ ご熱心なことで。"
-        in HOSTILE..DESPERATE -> "水晶玉よ、記憶を曇らせろ。"
+        in FRACTURE..DESPERATE -> "思い出すな！ そのまま忘れていろ！"
+        in HOSTILE..AFRAID -> "水晶玉よ、記憶を曇らせろ。"
+        in ANNOYED..TEMPT -> "どうせ忘れてるよ。無駄足だね。"
         else -> "忘れちゃったって、水晶玉に出てるよ。"
     }
     val wheel get() = when (this) {
         DEFEATED -> "一周でお降りくださいませ。"
-        in HOSTILE..DESPERATE -> "どの籠も出口には行かせない。"
+        in FRACTURE..DESPERATE -> "乗るな！ 上から空の裂け目が見える！"
+        in HOSTILE..AFRAID -> "どの籠も出口には行かせない。"
+        in ANNOYED..TEMPT -> "また乗るの？ 景色は同じだよ。"
         else -> "どれに乗っても、ここに戻るよ。"
     }
 
@@ -53,17 +57,35 @@ internal enum class Warden(
             card -> "お忘れになればよろしいのに。"
             else -> right
         }
-        streak >= 2 -> if (this >= HOSTILE) "止まれって言ってるだろ！" else "次は外してくれるよね？"
-        card -> if (this >= HOSTILE) "忘れろと言ったのに。" else "覚えてたの？ ちぇっ。"
-        turn % 2 == 0 -> if (this >= HOSTILE) "そんなはずがない！" else "今のは練習ってことにしない？"
+        streak >= 2 -> when {
+            this >= HOSTILE -> "止まれって言ってるだろ！"
+            this >= ANNOYED -> "続けて当てるな。係員は何をしてる。"
+            else -> "次は外してくれるよね？"
+        }
+        card -> when {
+            this >= HOSTILE -> "忘れろと言ったのに。"
+            this >= ANNOYED -> "まだ覚えてたのか……ちぇっ。"
+            else -> "覚えてたの？ ちぇっ。"
+        }
+        turn % 2 == 0 -> when {
+            this >= HOSTILE -> "そんなはずがない！"
+            this >= ANNOYED -> "採点機、故障してないか？"
+            else -> "今のは練習ってことにしない？"
+        }
         else -> right
     }
 
     fun result(correct: Int, attempted: Int, skipped: Int): String = when {
-        attempted == 0 -> if (this == DEFEATED) "お帰りですか？ 結構なことです。" else "そうそう、答えずに遊んでいよう。"
+        attempted == 0 -> when {
+            this == DEFEATED -> "お帰りですか？ 結構なことです。"
+            this >= HOSTILE -> "そうだ。何も答えずに引き返せ。"
+            else -> "そうそう、答えずに遊んでいよう。"
+        }
         skipped == 0 && correct == attempted -> when {
             this == DEFEATED -> "全問正解。心よりお祝い申し上げ……たくもございません。"
+            this >= FRACTURE -> "全問正解だと！？ 門が……門が開いてしまう！"
             this >= HOSTILE -> "全問正解だと？ 採点機まで裏切ったか！"
+            this >= ANNOYED -> "全問正解……？ だれがこんな問題を仕込んだ。"
             else -> "全問正解？ ……もう一回数え直していい？"
         }
         correct == 0 -> wrong

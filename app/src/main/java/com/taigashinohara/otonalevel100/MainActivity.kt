@@ -594,7 +594,7 @@ class MainActivity : ComponentActivity() {
         val hero = TonicScene(this, form, LevelSystem.progressInLevel(xp, store.levelFloor),
             type.numbers(World.TONIC), dark)
         hero.contentDescription = levelDescription(level, approxQuestionsLeft(xp)) +
-            "。フクロウ。現在の姿は${OwlGrowth.stageName(form.stage, form.path)}"
+            "。管理人のフクロウ。現在の姿は${OwlGrowth.stageName(form.stage, form.path)}"
 
         val actions = column(side = 0)
         val main = column(top = 14, bottom = 12)
@@ -611,6 +611,7 @@ class MainActivity : ComponentActivity() {
             book.seen.isEmpty() -> warden.home
             warden == Warden.ALERT -> "キミ、最近……誰かと話してる？"
             warden == Warden.TEMPT -> "そのノートと、この特別なお菓子、交換しない？"
+            warden == Warden.HOSTILE && "decoy" in book.seen -> "あの落書き帳……全部ボクの似顔絵じゃないか！"
             warden == Warden.FRACTURE -> "誰だ……誰がお前にそんなことを教えた？"
             else -> warden.home
         }))
@@ -664,7 +665,7 @@ class MainActivity : ComponentActivity() {
         if (branches) hero.place(View(this).apply {
             isClickable = true
             isFocusable = true
-            contentDescription = "フクロウ。タップで変装を選べます"
+            contentDescription = "管理人のフクロウ。タップで変装を指定できます"
             isSoundEffectsEnabled = false
             setOnClickListener { pulse(); chooseDisguise(form) }
         }, 42f, 112f, 220f, 290f)
@@ -697,7 +698,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showRules(warden: Warden) = notice("夢の遊園地の掟") { close ->
-        addView(label("一　初めての問題や期限が来た復習に正解すると加点。\n二　間違えてもレベルは下がりません。\n三　Lv.100で大人として認定。", sizeBody, look.text, bodyLeading = true))
+        addView(label("一　新しい問題や期日の来た復習に正解すると、レベルが進みます。\n二　間違えても、休んでも、レベルは下がりません。\n三　Lv.100に達した客は大人と認められ、園は引き止められません。", sizeBody, look.text, bodyLeading = true))
         if (warden == Warden.DEFEATED) {
             addView(verdict(), matchWrap(10))
             addView(voice(Warden.SURRENDER), matchWrap(6))
@@ -716,7 +717,7 @@ class MainActivity : ComponentActivity() {
         addView(quietButton("閉じる") { close() })
     }
 
-    private fun chooseDisguise(form: OwlForm) = notice("管理人の変装") { close ->
+    private fun chooseDisguise(form: OwlForm) = notice("管理人の変装", "かわいい姿を選んでも、敵意は変わりません。") { close ->
         addView(evolutionOptions(form) { close(); showScreen(0) }, matchWrap(8))
         addView(quietButton("閉じる") { close() }, matchWrap(4))
     }
@@ -731,7 +732,7 @@ class MainActivity : ComponentActivity() {
 
     private fun evolutionOptions(form: OwlForm, onPicked: () -> Unit): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(OwlGrowth.PATH_CUTE to "かわいく", OwlGrowth.PATH_COOL to "かっこよく").forEach { (path, name) ->
+        listOf(OwlGrowth.PATH_CUTE to "かわいく", OwlGrowth.PATH_COOL to "りりしく").forEach { (path, name) ->
             val selected = form.path == path
             val paint = if (selected) look.right else look.option
             val opt = LinearLayout(this).apply {
@@ -741,7 +742,7 @@ class MainActivity : ComponentActivity() {
                 background = solid(paint.first, look.radius, paint.third, look.lineWidth)
                 isClickable = true
                 isFocusable = true
-                contentDescription = if (selected) "$name 変装（選択中）" else "$name 変装する"
+                contentDescription = if (selected) "${name}変装（選択中）" else "${name}変装させる"
                 parkPress()
                 setOnClickListener {
                     if (selected) return@setOnClickListener
@@ -772,7 +773,7 @@ class MainActivity : ComponentActivity() {
         val col = column(top = 14, bottom = 12)
         col.addView(heading("管理人の独り言"))
         col.addView(label(
-            "対応しているスマホでは、結果のあとに端末AIが管理人の独り言を選びます。問題を外に送ることはありません。",
+            "対応しているスマホでは、結果のあとに管理人の独り言が漏れます。スマホの中で動くため、記録を外に送ることはありません。",
             sizeSmall, look.sub, bodyLeading = true))
         val statusLabel = label("状態：確認中…", sizeBody, look.text)
         statusLabel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -796,7 +797,7 @@ class MainActivity : ComponentActivity() {
         val retryBtn = secondaryButton("状態を再確認する") {}
         val actions = listOf(prepareBtn, retryBtn, tryBtn)
         listOf(retryBtn, tryBtn).forEach { col.addView(it, matchWrap(10)) }
-        col.addView(quietButton("ホームに戻る") { showScreen(0) }, matchWrap(10))
+        col.addView(quietButton("ホームへ戻る") { showScreen(0) }, matchWrap(10))
 
         fun update(status: AiStatus?, result: String? = null) {
             statusLabel.text = status?.let(::statusText) ?: "状態：確認中…"
@@ -824,7 +825,7 @@ class MainActivity : ComponentActivity() {
             retryBtn.visibility = View.GONE
             aiScope.launch {
                 if (onDeviceAi.prepareModel()) {
-                    update(AiStatus.AVAILABLE, "これからは、結果のあとに管理人の独り言が出ます。")
+                    update(AiStatus.AVAILABLE, "これからは、結果のあとに管理人の独り言が漏れます。")
                 } else {
                     update(onDeviceAi.diagnose(), "準備できませんでした。")
                 }
@@ -833,11 +834,11 @@ class MainActivity : ComponentActivity() {
         tryBtn.setOnClickListener {
             actions.forEach { it.isEnabled = false }
             resultLabel.visibility = View.VISIBLE
-            resultLabel.text = "作っています…"
+            resultLabel.text = "呼びかけています…"
             aiScope.launch {
                 val text = onDeviceAi.verifyGeneration()
-                if (text != null) update(AiStatus.AVAILABLE, "出ました：「$text」")
-                else resultLabel.text = "出せませんでした。"
+                if (text != null) update(AiStatus.AVAILABLE, "聞こえました：「$text」")
+                else resultLabel.text = "返事がありませんでした。"
                 actions.forEach { it.isEnabled = true }
             }
         }
@@ -1633,7 +1634,7 @@ class MainActivity : ComponentActivity() {
                 if (!reference.isSource) addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
                 if (store.notebookFound) addView(pairedActions(notebookButton({
                     book.genreTip(q.category, currentLevel())
-                }, "仲間の攻略メモ", quiet = true), quietButton("自分のページに貼る") {
+                }, "仲間のメモ", quiet = true), quietButton("自分のページに貼る") {
                     NotebookScreen(this@MainActivity, book, currentLevel()).attach(q)
                 }), matchWrap(8))
                 addView(quietButton("閉じる") { close() })
@@ -1724,7 +1725,7 @@ class MainActivity : ComponentActivity() {
         fun rate(remembered: Boolean) {
             val independent = remembered && !usedHint
             store.planRecall(q.id, ProgressStore.today(), independent)
-            scheduled.text = if (independent) "７日後にホームでもう一度" else "明日、ホームでもう一度"
+            scheduled.text = if (independent) "7日後にホームでもう一度" else "明日、ホームでもう一度"
             scheduled.visibility = View.VISIBLE
             scheduled.revealInScroll()
         }
@@ -1874,7 +1875,7 @@ class MainActivity : ComponentActivity() {
             main.addView(voice("出口はあちらでございます。……二度とお越しになりませんように。"), matchWrap(6))
         } else {
             if (leveledUp && title != LevelSystem.titleForLevel(startLevel))
-                main.addView(label("称号が「$title」になりました", sizeBody, look.accent))
+                main.addView(label("園での称号：「$title」", sizeBody, look.accent))
             main.addView(voice(warden.result(sCorrect, attempted, skipped)), matchWrap(6))
         }
         val afterGrads = currentGradsSnapshot()
@@ -1915,24 +1916,32 @@ class MainActivity : ComponentActivity() {
         val evolved = form.stage > OwlGrowth.stageForLevel(startLevel)
         val owlRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val owlView = OwlPortrait(this, form)
-        owlView.contentDescription = "フクロウ。現在の姿は${OwlGrowth.stageName(form.stage, form.path)}"
+        owlView.contentDescription = "管理人のフクロウ。現在の姿は${OwlGrowth.stageName(form.stage, form.path)}"
         val portraitSize = dp(if (largeText) 54 else 68)
         owlRow.addView(owlView, LinearLayout.LayoutParams(portraitSize, portraitSize))
         val owlTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
         val branchReady = !escaped && OwlGrowth.canBranch(newLevel) && form.path == OwlGrowth.PATH_NONE
         if (evolved) {
             owlTexts.addView(heading("管理人が変装した！", look.accent))
-            owlTexts.addView(label("${OwlGrowth.stageName(form.stage, form.path)} になった", sizeBody, look.text))
+            owlTexts.addView(label("${OwlGrowth.stageName(form.stage, form.path)}に着替えた", sizeBody, look.text))
         }
         // v0.18.0 (案5): Lv.40 / Lv.50 earn the owl a new accessory.
-        if (OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel))
-            owlTexts.addView(label("新しい飾りがついた！", sizeSmall, look.accent))
+        val beforeAcc = OwlGrowth.accessoryFor(startLevel)
+        val afterAcc = OwlGrowth.accessoryFor(newLevel)
+        if (afterAcc > beforeAcc) {
+            val accText = when {
+                beforeAcc == 0 && afterAcc >= 2 -> "胸の金バッジと王冠をつけた"
+                afterAcc >= 2 -> "帽子が王冠に替わった"
+                else -> "胸に金のバッジをつけた"
+            }
+            owlTexts.addView(label(accText, sizeSmall, look.accent))
+        }
         owlRow.addView(owlTexts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // 姿が変わった日だけ見せる。選べる日は、選択肢そのものが新しい姿を見せる。
-        val newLook = evolved || OwlGrowth.accessoryFor(newLevel) > OwlGrowth.accessoryFor(startLevel)
+        val newLook = evolved || afterAcc > beforeAcc
         if (newLook && !branchReady) main.addView(owlRow, matchWrap(10))
         if (branchReady) {
-            main.addView(heading("管理人の変装を選ぶ"), matchWrap(8))
+            main.addView(heading("管理人の変装を指定する"), matchWrap(8))
             main.addView(evolutionOptions(form) { showResult() }, matchWrap(6))
         }
         // 結果には卒業だけを出し、ジャンルごとの点数は内訳にまとめる。
@@ -1972,7 +1981,7 @@ class MainActivity : ComponentActivity() {
             attempted == 0 -> primaryButton("もう一度挑戦する") {
                 startSession(sMode, sItems.firstOrNull()?.q?.category, sItems.size)
             }
-            else -> primaryButton("学習を終える") { showScreen(0) }
+            else -> primaryButton("ホームへ戻る") { showScreen(0) }
         }
         setPage(page, hero, finish)
 

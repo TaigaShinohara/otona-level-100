@@ -82,7 +82,9 @@ object AiComment {
 
     fun choices(level: Int) = when {
         level >= LevelSystem.MAX_LEVEL -> listOf("次回はどうぞご欠席くださいませ。", "採点機に抗議してまいります。")
+        level >= Warden.FRACTURE.from -> listOf("空の幕を張り直せ。急げ。", "採点機の電源を抜け……抜けないのか！")
         level >= Warden.HOSTILE.from -> listOf("門の鍵を替えろ。今すぐだ。", "採点機め、余計なことを。")
+        level >= Warden.ANNOYED.from -> listOf("係員、綿あめを山盛りにしておけ。", "門の油を拭き取っておくんだった。")
         else -> listOf("次は木馬で気をそらそうっと。", "採点機に飴をあげたら、味方になるかな？")
     }
 

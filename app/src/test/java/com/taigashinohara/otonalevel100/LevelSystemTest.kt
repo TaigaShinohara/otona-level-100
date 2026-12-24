@@ -155,9 +155,11 @@ class OwlGrowthTest {
         assertEquals(30, OwlGrowth.nextStageLevel(15))
         assertEquals(60, OwlGrowth.nextStageLevel(30))
         assertEquals(null, OwlGrowth.nextStageLevel(60))
-        assertEquals("まんまるオトナ", OwlGrowth.stageName(4, OwlGrowth.PATH_CUTE))
-        assertEquals("りりしいオトナ", OwlGrowth.stageName(4, OwlGrowth.PATH_COOL))
-        assertEquals("オトナ", OwlGrowth.stageName(3, OwlGrowth.PATH_NONE))
+        assertEquals("おめかし正装", OwlGrowth.stageName(4, OwlGrowth.PATH_CUTE))
+        assertEquals("りりしい正装", OwlGrowth.stageName(4, OwlGrowth.PATH_COOL))
+        assertEquals("支配人姿", OwlGrowth.stageName(3, OwlGrowth.PATH_NONE))
+        assertEquals("金の蝶ネクタイ姿", OwlGrowth.stageName(4, OwlGrowth.PATH_NONE))
+        assertEquals("たまご姿", OwlGrowth.stageName(0, OwlGrowth.PATH_NONE))
     }
 }
 
