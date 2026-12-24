@@ -318,6 +318,12 @@ object SessionDesign {
         return ReviewQueue(required, if (allowSpotCheck) alumni.firstOrNull() else null)
     }
 
+    /**
+     * The daily set. While [pool] still holds questions from [must] the player
+     * has never met, they come before other new questions and keep
+     * [MustKnow.slots] places free, so a run of heavy review days cannot lock
+     * them out. The oldest reviews still fill the rest; any left over stay due.
+     */
     fun pickDaily(
         pool: List<Question>,
         states: Map<String, ReviewLogic.State>,
@@ -328,18 +334,23 @@ object SessionDesign {
         sessionsDone: Int,
         returning: Boolean,
         random: kotlin.random.Random = kotlin.random.Random,
+        must: Set<String> = emptySet(),
     ): List<Question> {
-        val usualReviewSlots = minOf(if (returning) 3 else 2, size)
-        val required = reviews.required.take(size)
+        val mustFresh = pool.filter { it.id in must && it.id !in states }
+        val mustSlots = minOf(MustKnow.slots(size, reviews.required.size), mustFresh.size)
+        val openSlots = size - mustSlots
+        val usualReviewSlots = minOf(if (returning) 3 else 2, openSlots)
+        val required = reviews.required.take(openSlots)
         val reviewItems = if (required.size < usualReviewSlots) {
             required + listOfNotNull(reviews.spotCheck)
         } else required
         val selected = reviewItems.toMutableList()
         val seasonalPick = seasonal.firstOrNull { it.id !in states }
-        if (selected.size < size && seasonalPick != null) selected += seasonalPick
+        if (selected.size < openSlots && seasonalPick != null) selected += seasonalPick
 
         val fresh = pool.filter { it.id !in states && it !in selected }
-        selected += pickNew(fresh, size - selected.size, level, random, sessionsDone)
+        selected += pickNew(mustFresh.filter { it !in selected }, size - selected.size, level, random, sessionsDone)
+        selected += pickNew(fresh.filter { it !in selected }, size - selected.size, level, random, sessionsDone)
 
         val practice = pool.filter { it !in selected }.shuffled(random)
             .sortedBy { states[it.id]?.let(ReviewLogic::isGraduated) == true }
@@ -350,7 +361,9 @@ object SessionDesign {
             // Keep scheduled reviews and the seasonal pick in the set.
             val replace = selected.indexOfLast { it !in reviewItems && it != seasonalPick }
             if (replace >= 0) {
-                val card = (fresh + practice).firstOrNull { it.type == QType.CARD && it !in selected }
+                // Unmet must-know questions give way only to each other.
+                val cards = if (selected[replace] in mustFresh) mustFresh.shuffled(random) else fresh + practice
+                val card = cards.firstOrNull { it.type == QType.CARD && it !in selected }
                 if (card != null) selected[replace] = card
             }
         }

@@ -531,7 +531,8 @@ class MainActivity : ComponentActivity() {
             .orEmpty().mapNotNull(Questions::byId) else emptyList()
         val pool = if (genres.isEmpty()) Questions.all else Questions.all.filter { it.category in genres }
         return SessionDesign.pickDaily(pool, states, reviews, seasonal, size,
-            currentLevel(), store.sessionsDone, returning, Random(today * 31 + store.sessionsDone))
+            currentLevel(), store.sessionsDone, returning, Random(today * 31 + store.sessionsDone),
+            must = MustKnow.ids)
     }
 
     private val genreGoals = mapOf(
