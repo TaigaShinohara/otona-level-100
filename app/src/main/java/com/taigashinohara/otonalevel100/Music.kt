@@ -32,12 +32,15 @@ object Music {
     const val VOLUME = 0.2f
     private const val FADE_MS = 800L
     private const val FADE_STEPS = 16
+    private const val RECHECK_MS = 500L
+    private const val RECHECKS = 6
 
     internal var player: MediaPlayer? = null
         private set
     private var prepared = false
     private var wanted = false
     private var fadeStep = 0
+    private var recheck: Runnable? = null
     private val main = Handler(Looper.getMainLooper())
     private val fadeIn = object : Runnable {
         override fun run() {
@@ -50,12 +53,30 @@ object Music {
     }
 
     /** アプリが前面に来たとき。鳴らせない状況なら何もしない。 */
-    fun start(context: Context) {
+    fun start(context: Context) = start(context, RECHECKS)
+
+    /**
+     * 音を出すアプリから切り替えた直後は、相手の音が止まりきっていないことがある。
+     * 鳴らせないときも3秒だけ確かめ直し、それでも流れていれば聴いている音楽とみなして鳴らさない。
+     */
+    private fun start(context: Context, rechecks: Int) {
+        cancelRecheck()
         if (wanted) return
-        if (!MusicPolicy.allowsMusic(context)) return
+        if (!MusicPolicy.allowsMusic(context)) {
+            if (rechecks > 0 && SoundPolicy.allowsSound(context)) {
+                val app = context.applicationContext
+                recheck = Runnable { start(app, rechecks - 1) }.also { main.postDelayed(it, RECHECK_MS) }
+            }
+            return
+        }
         wanted = true
         val p = player ?: create(context.applicationContext) ?: run { wanted = false; return }
         if (prepared) play(p)
+    }
+
+    private fun cancelRecheck() {
+        recheck?.let(main::removeCallbacks)
+        recheck = null
     }
 
     /** 開いている間に着信モードが変わったとき。サイレントなら止め、バイブか通常モードに戻れば続きから流す。 */
@@ -66,6 +87,7 @@ object Music {
     /** アプリを離れたとき。位置は残し、次に開いたら続きから流す。 */
     fun pause() {
         wanted = false
+        cancelRecheck()
         main.removeCallbacks(fadeIn)
         try {
             player?.takeIf { prepared && it.isPlaying }?.pause()

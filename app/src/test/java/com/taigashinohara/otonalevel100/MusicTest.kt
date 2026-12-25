@@ -77,6 +77,44 @@ class MusicTest {
         assertFalse(playing())
     }
 
+    @Test
+    fun startsOnceThePreviousAppStopsItsSound() {
+        ringer(AudioManager.RINGER_MODE_VIBRATE)
+        otherMusic(true)
+        Robolectric.buildActivity(MainActivity::class.java).setup()
+        settle()
+        assertFalse(playing())
+        otherMusic(false)
+        settle()
+        assertTrue(playing())
+    }
+
+    @Test
+    fun musicThatKeepsPlayingIsLeftAlone() {
+        ringer(AudioManager.RINGER_MODE_NORMAL)
+        otherMusic(true)
+        Robolectric.buildActivity(MainActivity::class.java).setup()
+        repeat(4) { settle() }
+        otherMusic(false)
+        settle()
+        assertFalse(playing())
+    }
+
+    @Test
+    fun leavingWhileWaitingDoesNotStartMusic() {
+        ringer(AudioManager.RINGER_MODE_NORMAL)
+        otherMusic(true)
+        Robolectric.buildActivity(MainActivity::class.java).setup().pause()
+        otherMusic(false)
+        settle()
+        assertFalse(playing())
+    }
+
+    private fun otherMusic(active: Boolean) {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(active)
+    }
+
     private fun playing() = Music.player?.isPlaying == true
 
     private fun ringer(mode: Int) {
