@@ -11,11 +11,29 @@ import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
+import android.widget.Switch
+import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
 import java.util.EnumMap
 
-/** SEはサイレントのときだけ消す。バイブではメディア音量に従って鳴らす。触覚は着信モードに関係なく端末のタッチ設定に従う。 */
+/** 園内の音は初回オフ。手動でオンにした人も端末のサイレントを優先。触覚は端末の設定に従う。 */
 object SoundPolicy {
-    fun allowsSound(context: Context): Boolean = ringer(context) != AudioManager.RINGER_MODE_SILENT
+    private fun settings(context: Context) = context.getSharedPreferences("park_audio", Context.MODE_PRIVATE)
+
+    fun isEnabled(context: Context): Boolean = settings(context).getBoolean("enabled", false)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        settings(context).edit { putBoolean("enabled", enabled) }
+        if (!enabled) {
+            Music.pause()
+            Sounds.stop()
+        }
+    }
+
+    fun allowsSound(context: Context): Boolean =
+        isEnabled(context) && ringer(context) != AudioManager.RINGER_MODE_SILENT
 
     private fun ringer(context: Context): Int = try {
         (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode
@@ -23,6 +41,32 @@ object SoundPolicy {
     } catch (e: Exception) {
         AudioManager.RINGER_MODE_SILENT
     }
+}
+
+/** 案内とホームで同じ設定を操作する。読み上げではスイッチとして状態を伝える。 */
+internal fun MainActivity.soundToggle(): Button {
+    fun label() = if (SoundPolicy.isEnabled(this)) "音 ON" else "音 OFF"
+    lateinit var button: Button
+    button = quietButton(label()) {
+        val enabled = !SoundPolicy.isEnabled(this)
+        SoundPolicy.setEnabled(this, enabled)
+        button.text = label()
+        button.pulse()
+        if (enabled && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            Sounds.load(this)
+            Music.start(this)
+        }
+    }
+    button.contentDescription = "BGMと効果音"
+    button.accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.className = Switch::class.java.name
+            info.isCheckable = true
+            info.isChecked = SoundPolicy.isEnabled(host.context)
+        }
+    }
+    return button
 }
 
 internal enum class TouchCue { STEP, PRESS, CORRECT, REWARD, LEVEL_UP }
@@ -127,9 +171,9 @@ object Sounds {
     private val streams = mutableListOf<Int>()
     private var lastWheelTick: Long? = null
 
-    /** Decoding takes a moment, so this runs when the app opens. */
+    /** 解凍は音を使う人だけ。起動時と、案内やホームでオンにしたときに先読みする。 */
     fun load(context: Context) {
-        if (pool != null) return
+        if (pool != null || !SoundPolicy.isEnabled(context)) return
         try {
             val p = SoundPool.Builder().setMaxStreams(6).setAudioAttributes(
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)

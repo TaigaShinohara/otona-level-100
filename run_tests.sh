@@ -68,6 +68,11 @@ cd app
   com.taigashinohara.otonalevel100.LevelSystemTest \
   com.taigashinohara.otonalevel100.SessionDesignTest \
   com.taigashinohara.otonalevel100.MustKnowTest \
+  com.taigashinohara.otonalevel100.OnboardingTest \
+  com.taigashinohara.otonalevel100.MusicTest \
+  com.taigashinohara.otonalevel100.MusicPolicyTest \
+  com.taigashinohara.otonalevel100.SfxTest \
+  com.taigashinohara.otonalevel100.XpGainTest \
   com.taigashinohara.otonalevel100.WardenTest \
   com.taigashinohara.otonalevel100.NotebookTest \
   com.taigashinohara.otonalevel100.SessionRestoreTest \

@@ -43,6 +43,10 @@ class ProgressStore(context: Context) {
     // --- Onboarding (docs/ONBOARDING.md). Finishing it and answering the first
     // question are separate facts: the latter is totalAnswered / the session. ---
 
+    internal var deferredTrialId: String?
+        get() = prefs.getString("deferred_trial", null)
+        set(v) = prefs.edit { putString("deferred_trial", v) }
+
     var onboardingPage: Int
         get() = prefs.getInt("onboarding_page", 0)
         set(v) = prefs.edit { putInt("onboarding_page", v) }
@@ -186,7 +190,12 @@ class ProgressStore(context: Context) {
         val startGrads: List<Int> = emptyList(),
         val results: String = "",
         val startLevel: Int? = null,
-        val cardRevealed: Boolean = false
+        val cardRevealed: Boolean = false,
+        val lastAnswerDay: Long? = null,
+        val reactions: Set<String> = emptySet(),
+        val currentReaction: String? = null,
+        val recallId: String? = null,
+        val practice: Boolean = false
     )
 
     // Older installs recorded daily sets only. Never estimate unrecorded sets.
@@ -200,7 +209,8 @@ class ProgressStore(context: Context) {
                     editor.putInt("book_sets", notebookSets + 1)
                     if (s.mode == 0) {
                         editor.putInt("sessions_done", sessionsDone + 1)
-                        editor.putLong("last_daily_day", today())
+                        // Closing an explanation, skipping and reopening are not answers.
+                        s.lastAnswerDay?.let { editor.putLong("last_daily_day", it) }
                     }
                 }
             }
@@ -208,6 +218,11 @@ class ProgressStore(context: Context) {
             .putInt("s_index", s.index).putInt("s_correct", s.correct).putInt("s_xp", s.xp)
             .putInt("s_streak", s.streak).putInt("s_startXp", s.startXp).putInt("s_mode", s.mode)
             .putBoolean("s_cardRevealed", s.cardRevealed)
+            .putLong("s_answer_day", s.lastAnswerDay ?: Long.MIN_VALUE)
+            .putStringSet("s_reactions", s.reactions.toSet())
+            .putString("s_reaction", s.currentReaction)
+            .putString("s_recall", s.recallId)
+            .putBoolean("s_practice", s.practice)
             .putBoolean("s_answered", s.answered).putInt("s_chosen", s.chosen)
             .putBoolean("s_counted", s.counted)
             .putString("s_startGrads", s.startGrads.joinToString(","))
@@ -237,12 +252,21 @@ class ProgressStore(context: Context) {
             prefs.getString("s_startGrads", "")?.split(",")?.mapNotNull { it.toIntOrNull() } ?: emptyList(),
             prefs.getString("s_results", "") ?: "",
             prefs.getInt("s_startLevel", 0).takeIf { it in 1..LevelSystem.MAX_LEVEL },
-            prefs.getBoolean("s_cardRevealed", false)
+            prefs.getBoolean("s_cardRevealed", false),
+            // A legacy completed daily has a recorded date. Never guess one for an unfinished set.
+            if (prefs.contains("s_answer_day")) prefs.getLong("s_answer_day", Long.MIN_VALUE)
+                .takeUnless { it == Long.MIN_VALUE }
+            else lastDailyDay.takeIf { it >= 0 && prefs.getBoolean("s_counted", false) && prefs.getInt("s_mode", 0) == 0 },
+            prefs.getStringSet("s_reactions", emptySet()).orEmpty().toSet(),
+            prefs.getString("s_reaction", null),
+            prefs.getString("s_recall", null),
+            prefs.getBoolean("s_practice", false)
         )
     }
 
     fun clearSession() {
         prefs.edit()
+            .remove("s_answer_day").remove("s_reactions").remove("s_reaction").remove("s_recall").remove("s_practice")
             .remove("s_items").remove("s_index").remove("s_correct").remove("s_xp")
             .remove("s_streak").remove("s_startXp").remove("s_mode")
             .remove("s_cardRevealed").remove("s_answered").remove("s_chosen").remove("s_counted")

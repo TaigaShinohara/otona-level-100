@@ -40,6 +40,11 @@ internal data class JournalEntry(
 internal class JournalStore(context: Context) {
     private val prefs = context.getSharedPreferences("park_private_pages", Context.MODE_PRIVATE)
 
+    init {
+        // Keep signatures only on the pages and drafts that the writer signed.
+        if (prefs.contains("signature")) prefs.edit { remove("signature") }
+    }
+
     fun entries(drafts: Boolean = false): List<JournalEntry> {
         val prefix = if (drafts) "draft/" else "page/"
         return prefs.all.mapNotNull { (key, value) ->
@@ -47,14 +52,13 @@ internal class JournalStore(context: Context) {
         }.sortedByDescending { it.date }
     }
     fun newPage(level: Int, question: String = "", farewell: Boolean = false) =
-        JournalEntry(level = level, name = prefs.getString("signature", "").orEmpty(),
+        JournalEntry(level = level,
             pen = Writer.entries.find { it.name == prefs.getString("ink", null) } ?: Writer.N,
             question = question, farewell = farewell)
 
     fun draft(entry: JournalEntry) = prefs.edit { putString("draft/" + entry.id, entry.encode()) }
     fun save(entry: JournalEntry) = prefs.edit {
         putString("page/" + entry.id, entry.encode())
-        putString("signature", entry.name)
         putString("ink",entry.pen.name)
         remove("draft/" + entry.id)
     }

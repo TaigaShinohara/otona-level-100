@@ -40,6 +40,25 @@ class NotebookTest {
         assertEquals(0,store.sessionsDone)
     }
 
+    @Test fun signatureBelongsOnlyToTheSignedPageOrDraft() {
+        val prefs = app.getSharedPreferences("park_private_pages", 0)
+        prefs.edit().putString("signature", "旧署名").apply()
+        val journal = JournalStore(app)
+        assertFalse(prefs.contains("signature"))
+        assertEquals("", journal.newPage(1).name)
+        val page = journal.newPage(1).copy(name = "花子", body = "覚えたこと")
+        journal.draft(page)
+        assertEquals("花子", journal.entries(true).single().name)
+        journal.save(page)
+        assertEquals("花子", journal.entries().single().name)
+        assertEquals("", journal.newPage(1).name)
+        journal.delete(page.id, draftOnly = false)
+        assertTrue(journal.entries().isEmpty())
+        assertTrue(journal.entries(true).isEmpty())
+        assertEquals("", JournalStore(app).newPage(1).name)
+        assertFalse(prefs.contains("signature"))
+    }
+
     @Test fun migrationAndBookmarks() {
         val store = ProgressStore(app)
         store.sessionsDone = 2

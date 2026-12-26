@@ -105,12 +105,292 @@ class UiVerificationTest {
         }
     }
 
+    @Test fun yesterdayExplanationAndRestoredResultDoNotCompleteToday() {
+        val a = launchWithQuestion("keigo2")
+        val store = ProgressStore(a)
+        val yesterday = ProgressStore.today() - 1
+        click(a, "お疲れ様でした")
+        val answered = requireNotNull(store.loadSession())
+        assertEquals(ProgressStore.today(), answered.lastAnswerDay)
+        store.saveSession(answered.copy(lastAnswerDay = yesterday))
+        a.finish()
+        val b = launch()
+        assertNoCollapse(b, "詳しく見る")
+        click(b, "結果を見る")
+        assertEquals(yesterday, store.lastDailyDay)
+        assertNoCollapse(b, "日の記録", "前回のおさらい")
+        assertFalse(texts(b).any { "今日の分は完了" in it })
+        b.finish()
+        val restored = launch()
+        assertNoCollapse(restored, "日の記録", "今日の5問をはじめる")
+        assertEquals(1, store.sessionsDone)
+        assertEquals(1, store.totalAnswered)
+        assertEquals(1, store.notebookSets)
+        capture(restored, "previous-result")
+        click(restored, "ホーム")
+        assertButtonFullyVisible(restored, "今日の5問をはじめる")
+        assertEquals(null, findButton(restored, "おかわり5問"))
+    }
+
+    @Test fun returningFromTheBackgroundRedatesTheVisibleResult() {
+        val zone = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT-12:00"))
+            val day = ProgressStore.today()
+            val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+            val a = controller.get()
+            val store = ProgressStore(a)
+            store.saveSession(ProgressStore.SavedSession(
+                listOf(ProgressStore.SavedItem("keigo2", listOf(0, 1, 2, 3))),
+                1, 1, 10, 1, 0, 0, false, -1, true, results = "1", lastAnswerDay = day
+            ))
+            store.lastDailyDay = day
+            controller.recreate()
+            val result = controller.get()
+            settle(result)
+            assertNoCollapse(result, "今日の分は完了")
+            controller.pause().stop()
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT+14:00"))
+            assertTrue(ProgressStore.today() > day)
+            controller.restart().start().resume().visible()
+            settle(result)
+            assertNoCollapse(result, "日の記録", "今日の5問をはじめる")
+            assertFalse(texts(result).any { "今日の分は完了" in it })
+            assertEquals(day, store.lastDailyDay)
+            click(result, "今日の5問をはじめる")
+            assertEquals(5, store.loadSession()!!.items.size)
+            assertEquals(0, store.totalAnswered)
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+        }
+    }
+
+    @Test fun skipAfterMidnightAndLegacySaveNeverInventAnAnswerDay() {
+        val a = launchWithQuestion("keigo1")
+        val store = ProgressStore(a)
+        val saved = store.loadSession()!!
+        store.saveSession(saved.copy(items = saved.items + ProgressStore.SavedItem("keigo2", emptyList()),
+            index = 1, results = "0.", lastAnswerDay = ProgressStore.today() - 1))
+        val b = launch()
+        click(b, "とばす\n間違えたことにはなりません")
+        assertEquals(ProgressStore.today() - 1, store.lastDailyDay)
+        store.saveSession(saved.copy(index = 1, results = "0"))
+        b.getSharedPreferences("otona_progress", 0).edit().remove("s_answer_day").apply()
+        val c = launch()
+        assertNoCollapse(c, "前回の記録")
+        assertEquals(ProgressStore.today() - 1, store.lastDailyDay)
+        assertEquals(2, store.sessionsDone)
+    }
+
+    @Test fun legacyGradesKeepEarnedPointsAndDoNotAttributeRewordedChoicesToThePlayer() {
+        val a = launchWithQuestion("keigo2")
+        val store = ProgressStore(a)
+        store.saveSession(store.loadSession()!!.copy(mode = 1, correct = 1, xp = 10, results = "1",
+            answered = true, chosen = 1))
+        a.getSharedPreferences("otona_progress", 0).edit().remove("s_answer_day").apply()
+        val b = launch()
+        assertNoCollapse(b, "更新前の採点記録です", Questions.byId("keigo2")!!.explanation)
+        assertFalse(allViews(b.window.decorView).any { it.contentDescription?.startsWith("あなたの回答") == true })
+        click(b, "結果を見る")
+        assertNoCollapse(b, "+10 ポイント")
+        assertFalse(texts(b).any { "加点なし" in it })
+    }
+
+    @Test fun earlyPracticeMissAndHitProtectGraduationAndLeaveDueItemsForReview() {
+        val a = launch()
+        val today = ProgressStore.today()
+        val store = ProgressStore(a)
+        val progress = ReviewLogic.State(2, today + 3, 2)
+        store.saveState("keigo2", progress)
+        store.saveState("keigo1", ReviewLogic.State(1, today, 1))
+        click(a, "復習")
+        assertNoCollapse(a, "加点なし・卒業に影響なし", "1問を復習する")
+        click(a, "もう一度練習（1問）")
+        assertNoCollapse(a, "加点なし・卒業に影響なし")
+        assertEquals("keigo2", store.loadSession()!!.items.single().qid)
+        click(a, "お先に失礼します")
+        assertEquals(progress, store.stateFor("keigo2"))
+        assertEquals(today + 1, store.recallDay("keigo2"))
+        click(a, "結果を見る")
+        assertNoCollapse(a, "加点なし")
+        click(a, "復習")
+        click(a, "もう一度練習（1問）")
+        click(a, "お疲れ様でした")
+        assertEquals(progress, store.stateFor("keigo2"))
+        assertEquals(0, store.xp)
+        assertTrue(ReviewLogic.isGraduated(ReviewLogic.onAnswer(store.stateFor("keigo2")!!, true, today + 3)))
+    }
+
+    @Test fun offScheduleMissNeverMovesPendingConfirmationOrStreak() {
+        val a = launchWithQuestion("keigo2")
+        val store = ProgressStore(a)
+        val state = ReviewLogic.State(4, ProgressStore.today() + 2, 4)
+        store.saveState("keigo2", state)
+        store.setConfirm("keigo2", true)
+        store.saveSession(store.loadSession()!!.copy(mode = 3, streak = 2))
+        val b = launch()
+        assertNoCollapse(b, "加点なし・卒業に影響なし")
+        click(b, "お先に失礼します")
+        assertEquals(2, store.loadSession()!!.streak)
+        assertEquals(state, store.stateFor("keigo2"))
+        assertTrue(store.isConfirm("keigo2"))
+        assertEquals(Long.MIN_VALUE, store.lastSpotCheckDay)
+    }
+
+    @Test fun tomorrowGraduationLearningAndGraduatedStaySeparate() {
+        val a = launch()
+        val day = ProgressStore.today()
+        val store = ProgressStore(a)
+        store.totalAnswered = 6
+        store.totalCorrect = 6
+        store.xp = 80
+        store.sessionsDone = 2
+        store.saveState("keigo1", ReviewLogic.State(1, day + 1, 1))
+        store.saveState("keigo2", ReviewLogic.State(2, day + 1, 2))
+        store.saveState("keigo3", ReviewLogic.State(3, day + 5, 3))
+        click(a, "ホーム")
+        assertNoCollapse(a, "学習中 2問　卒業 1問")
+        capture(a, "learning-shelf")
+        click(a, "カテゴリ")
+        assertNoCollapse(a, "学習中 2問", "卒業 1問")
+        capture(a, "learning-wheel")
+        click(a, "復習")
+        assertNoCollapse(a, "明日の正解で卒業できる問題が1問", "加点なし・卒業に影響なし")
+        capture(a, "learning-tomorrow")
+    }
+
+    @Test fun dailyRecallHidesChoicesUntilRequestedAndSurvivesRestart() {
+        val a = launch()
+        val q = Questions.byId("keigo53")!!
+        val store = ProgressStore(a)
+        store.saveState(q.id, ReviewLogic.State(2, ProgressStore.today(), 2))
+        click(a, "今日の5問をはじめる")
+        val start = store.loadSession()!!
+        assertEquals(5, start.items.size)
+        assertEquals(q.id, start.items.first().qid)
+        assertNoCollapse(a, q.prompt, "4択を見る")
+        q.choices.forEach { assertEquals(null, findButton(a, it)) }
+        capture(a, "recall-before-choices")
+        a.finish()
+        val b = launch()
+        click(b, "4択を見る")
+        assertEquals(0, store.totalAnswered)
+        assertEquals(start.items, store.loadSession()!!.items)
+        b.finish()
+        val c = launch()
+        assertEquals(null, findButton(c, "4択を見る"))
+        click(c, q.answerText)
+        assertEquals(1, store.totalAnswered)
+        assertTrue(ReviewLogic.isGraduated(store.stateFor(q.id)!!))
+    }
+
+    @Test fun reviewKeepsTheExactQuestionAcrossRevealAndShowsFiguresOnTheTicket() {
+        val a = launch()
+        val store = ProgressStore(a)
+        val q = Questions.byId("sign5")!!
+        store.saveState(q.id, ReviewLogic.State(1, ProgressStore.today(), 1))
+        click(a, "復習")
+        click(a, "1問を復習する")
+        assertNoCollapse(a, q.prompt, "4択を見る")
+        fun hasFigure() = allViews(a.window.decorView).any { it is SignView && it.isShown }
+        assertTrue(hasFigure())
+        capture(a, "recall-sign")
+        click(a, "4択を見る")
+        assertNoCollapse(a, q.prompt, q.answerText)
+        assertTrue(hasFigure())
+        click(a, q.answerText)
+        click(a, "結果を見る")
+        assertNoCollapse(a, q.scene, q.applicationAnswer)
+        val example = allViews(a.window.decorView).filterIsInstance<TextView>().single { it.text == q.everydayUse }
+        val bounds = Rect()
+        assertTrue(example.getGlobalVisibleRect(bounds))
+        assertEquals(example.height, bounds.height())
+        assertTrue(hasFigure())
+        capture(a, "ticket-sign")
+    }
+
+    @Test fun plannedSceneRemainsAvailableDuringAnInterruptedSet() {
+        val a = launchWithQuestion("keigo2")
+        val q = Questions.byId("keigo2")!!
+        val store = ProgressStore(a)
+        click(a, q.answerText)
+        val saved = store.loadSession()
+        store.planRecall(q.id, ProgressStore.today() - 1, independently = false)
+        click(a, "ホーム")
+        capture(a, "paused-recall")
+        click(a, "思い出す練習　今日の予定 1問")
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(allViews(dialog.window!!.decorView).filterIsInstance<TextView>().any { it.text == q.scene })
+        fun tapBoard(text: String) {
+            allViews(dialog.window!!.decorView).first { it is Button && it.text == text && shown(it) }.performClick()
+            settle(a)
+        }
+        tapBoard("答え合わせ")
+        tapBoard("言えた")
+        pressInNotice("閉じる")
+        settle(a)
+        assertEquals(ProgressStore.today() + 7, store.recallDay(q.id))
+        assertEquals(null, findButton(a, "思い出す練習　今日の予定 1問"))
+        assertNotNull(findButton(a, "思い出す練習"))
+        assertEquals(saved, store.loadSession())
+        click(a, "今日の1問のつづき（1/1・解説）")
+        assertNoCollapse(a, q.explanation)
+        assertEquals(1, store.totalAnswered)
+    }
+
+    @Test fun fiveCorrectAnswersDoNotRepeatTheSameReactionAndNeverShowTheConsolationTicket() {
+        val a = launchWithQuestion("keigo2")
+        val store = ProgressStore(a)
+        val ids = listOf("keigo2", "manner9", "keigo53", "keigo1", "manner5")
+        store.saveSession(store.loadSession()!!.copy(items = ids.map { ProgressStore.SavedItem(it, emptyList()) }))
+        val screen = launch()
+        val lines = mutableListOf<String>()
+        ids.forEachIndexed { i, id ->
+            click(screen, Questions.byId(id)!!.answerText)
+            lines += texts(screen).filter { it.startsWith("管理人「") }
+            click(screen, if (i == 4) "結果を見る" else "次へ")
+        }
+        lines += texts(screen).filter { it.startsWith("管理人「") }
+        assertTrue(lines.isNotEmpty())
+        assertEquals(lines.distinct(), lines)
+        assertFalse(texts(screen).contains("ひまわりの切符"))
+        assertEquals(80, store.xp)
+        assertTrue(store.notebookFound)
+        capture(screen, "first-perfect")
+    }
+
+    @Test fun firstAllMissShowsOneFriendTicketAndNoRepeatedTauntEvenAfterRestore() {
+        val a = launchWithQuestion("keigo2")
+        val store = ProgressStore(a)
+        val ids = listOf("keigo2", "manner9", "keigo53", "keigo1", "manner5")
+        store.saveSession(store.loadSession()!!.copy(items = ids.map { ProgressStore.SavedItem(it, emptyList()) }))
+        var screen = launch()
+        var taunts = 0
+        ids.forEachIndexed { i, id ->
+            val q = Questions.byId(id)!!
+            click(screen, q.choices[(q.answerIndex + 1) % 4])
+            if (i == 0) {
+                screen.finish()
+                screen = launch()
+            }
+            taunts += texts(screen).count { Warden.NURSERY.wrong in it }
+            click(screen, if (i == 4) "結果を見る" else "次へ")
+        }
+        assertEquals(1, taunts + texts(screen).count { Warden.NURSERY.wrong in it })
+        assertNoCollapse(screen, "ひまわりの切符", "私も全部外した日がある", "お疲れ様でした")
+        assertEquals(1, texts(screen).count { it == "ひまわりの切符" })
+        assertFalse(store.notebookFound)
+        assertEquals(0, store.xp)
+        capture(screen, "first-zero")
+    }
+
     @Test fun thirdScheduledSuccessCelebratesGraduationImmediately() {
         val a = launch()
         val store = ProgressStore(a)
         store.saveState("econ4", ReviewLogic.State(2, ProgressStore.today(), 2))
         click(a, "復習")
         click(a, "1問を復習する")
+        click(a, "4択を見る")
         click(a, "貿易黒字")
         assertTrue(texts(a).any { it.contains("この問題は卒業") })
         assertTrue(ReviewLogic.isGraduated(store.stateFor("econ4")!!))
@@ -125,6 +405,7 @@ class UiVerificationTest {
         click(a, "復習")
         assertTrue(texts(a).any { it.contains("卒業できる問題が1問") })
         click(a, "2問を復習する")
+        click(a, "4択を見る")
         click(a, "貿易黒字")
         assertTrue(texts(a).any { it.contains("今度は思い出せた") })
         click(a, "次へ")
@@ -599,6 +880,7 @@ class UiVerificationTest {
         click(activity, "復習")
         assertTrue(texts(activity).any { it.contains("今日は1問だけ戻っています") })
         click(activity, "1問を復習する")
+        click(activity, "4択を見る")
         assertEquals("keigo1", store.loadSession()?.items?.single()?.qid)
         val question = requireNotNull(Questions.byId("keigo1"))
         click(activity, question.choices[question.answerIndex])
@@ -632,7 +914,7 @@ class UiVerificationTest {
     fun shelfOpensTheCategoryPickerWithoutStartingASet() {
         val activity = launch()
         val shelf = allViews(activity.window.decorView).single {
-            it.contentDescription?.toString() == "ジャンルの進み具合。カテゴリを開く"
+            it.contentDescription?.toString() == "通常問題の進み具合。学習中 0問　卒業 0問。カテゴリを開く"
         }
         assertTrue(shelf.isFocusable && shelf.performClick())
         settle(activity)
@@ -770,7 +1052,7 @@ class UiVerificationTest {
         assertButtonFullyVisible(a, "一覧から選ぶ")
         click(a, "一覧から選ぶ")
         val rows = allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
-            .filterIsInstance<Button>().filter { it.text.contains(" / ") }
+            .filterIsInstance<Button>().filter { it.text.contains("学習中") && it.text.contains("卒業") }
         assertEquals(Questions.categories.size, rows.size)
         assertTrue(rows.all { it.minHeight >= 48 * a.resources.displayMetrics.density })
         pressInNotice(rows.single { it.text.contains("地理・旅") }.text.toString())
@@ -874,7 +1156,7 @@ class UiVerificationTest {
             click(home, "復習")
             assertTrue("help disappeared on the second visit", texts(home).any { it.contains("3回続けて正解すると卒業") })
             click(home, "カテゴリ")
-            assertTrue(texts(home).any { it == "覚えた" })
+            assertTrue(texts(home).any { it == "学習中 0問" })
             capture(home, "beginner-categories-font13")
             click(home, "ホーム")
             click(home, "今日の5問をはじめる")

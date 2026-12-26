@@ -220,7 +220,7 @@ internal class EyeMark(context: Context, private val look: Look) : ArtStage(cont
  */
 internal class WheelScene(
     context: Context, private val names: List<String>, private val level: Int, private val solved: List<Int>, private val totals: List<Int>,
-    lit: List<Boolean>, selected: Int, words: android.graphics.Typeface, numbers: android.graphics.Typeface,
+    private val learning: List<Int>, selected: Int, words: android.graphics.Typeface,
     private val onPick: (Int) -> Unit,
 ) : ArtStage(context, 480f, grain = 0.4f) {
     var selected = selected; private set
@@ -229,13 +229,13 @@ internal class WheelScene(
     private val cx = 195f; private val cy = 244f; private val r = 158f
     private val lamp = hex("#FFE9A0"); private val night = hex("#0C2326")
     private val nameText = lettering("", 127f, 184f, 136f, 56f, 21f, words, lamp).apply { maxLines = 2 }
-    private val unitText = lettering("覚えた", 130f, 240f, 130f, 18f, 14f, words, lamp)
-    private val countText = lettering("", 130f, 258f, 130f, 36f, 28f, numbers, lamp)
+    private val unitText = lettering("", 130f, 240f, 130f, 22f, 16f, words, lamp)
+    private val countText = lettering("", 130f, 262f, 130f, 24f, 16f, words, lamp)
     private val gondolas = names.mapIndexed { i, name ->
-        Gondola(context, GENRE_GLYPHS[i], i, lit[i], words).apply {
+        Gondola(context, GENRE_GLYPHS[i], i, learning[i] + solved[i] > 0, words).apply {
             isSoundEffectsEnabled = false
             setOnClickListener { pick(i) }
-            contentDescription = "$name。覚えた問題 ${this@WheelScene.solved[i]}問 / 全${totals[i]}問"
+            contentDescription = "$name。学習中 ${learning[i]}問、卒業 ${solved[i]}問、全${totals[i]}問"
         }.also { place(it, 171f, 222f, 48f, 48f) }
     }
 
@@ -248,8 +248,8 @@ internal class WheelScene(
             if (split == null) name else name.replaceRange(split, split + 1, "\n")
         }
         nameText.contentDescription = name
-        countText.text = "${solved[selected]}/${totals[selected]}"
-        unitText.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        unitText.text = "学習中 ${learning[selected]}問"
+        countText.text = "卒業 ${solved[selected]}問"
         gondolas.forEachIndexed { i, g -> g.isSelected = i == selected; g.invalidate() }
         arrange()
         invalidate()
