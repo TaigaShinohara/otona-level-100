@@ -389,29 +389,29 @@ class ReviewLogicTest {
     // 期日外の練習ミスは抜き打ちミスにしない（予定の前倒し・確認待ちを作らない）
     @Test fun dueSpotCheckMissIsASpotCheckMiss() {
         val g = ReviewLogic.State(box = 5, dueDay = 10L, streak = 5)
-        assertTrue(ReviewLogic.isSpotCheckMiss(g, correct = false, awaitingConfirmation = false, today = 10L))
+        assertTrue(ReviewLogic.isSpotCheckMiss(g, correct = false, today = 10L))
     }
 
     @Test fun offScheduleMissOfGraduatedIsPracticeNotSpotCheckMiss() {
         val g = ReviewLogic.State(box = 5, dueDay = 31L, streak = 5)
-        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = false, awaitingConfirmation = false, today = 20L))
+        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = false, today = 20L))
     }
 
-    @Test fun missWhileAwaitingConfirmationIsSpotCheckMissEvenBeforeItsDay() {
+    @Test fun confirmationMissOnlyCountsFromTheScheduledDay() {
         val g = ReviewLogic.State(box = 5, dueDay = 13L, streak = 5)
-        assertTrue(ReviewLogic.isSpotCheckMiss(g, correct = false, awaitingConfirmation = true, today = 11L))
+        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = false, today = 11L))
+        assertTrue(ReviewLogic.isSpotCheckMiss(g, correct = false, today = 13L))
     }
 
     @Test fun correctAnswerIsNeverASpotCheckMiss() {
         val g = ReviewLogic.State(box = 5, dueDay = 10L, streak = 5)
-        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = true, awaitingConfirmation = true, today = 10L))
-        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = true, awaitingConfirmation = false, today = 10L))
+        assertFalse(ReviewLogic.isSpotCheckMiss(g, correct = true, today = 10L))
     }
 
     @Test fun nonGraduatedAndUnseenMissesAreNotSpotCheckMisses() {
         val learning = ReviewLogic.State(box = 2, dueDay = 5L, streak = 1)
-        assertFalse(ReviewLogic.isSpotCheckMiss(learning, correct = false, awaitingConfirmation = false, today = 9L))
-        assertFalse(ReviewLogic.isSpotCheckMiss(null, correct = false, awaitingConfirmation = false, today = 9L))
+        assertFalse(ReviewLogic.isSpotCheckMiss(learning, correct = false, today = 9L))
+        assertFalse(ReviewLogic.isSpotCheckMiss(null, correct = false, today = 9L))
     }
 }
 
@@ -462,6 +462,26 @@ class QuestionsTest {
         assertEquals("20g", Questions.byId("health12")!!.answerText)
     }
 
+    @Test fun etiquetteQuestionsDistinguishThePracticeFromItsNameAndSetting() {
+        val chopsticks = Questions.byId("manner9")!!
+        assertTrue("刺し箸" in chopsticks.prompt && "突き刺" in chopsticks.answerText)
+        assertTrue("寄せ箸" in chopsticks.explanation && "嫌い箸" in chopsticks.explanation)
+        val toast = Questions.byId("manner5")!!
+        assertTrue("ジョッキを合わせる" in toast.prompt && "公式" in toast.explanation)
+        assertEquals("お疲れ様でした", Questions.byId("keigo2")!!.answerText)
+        assertTrue("お先に失礼します" in Questions.byId("keigo2")!!.explanation)
+    }
+
+    @Test fun correctChoicesCannotSystematicallyStandOutByPunctuationOrLength() {
+        val quiz = Questions.all.filter { it.type == QType.QUIZ }
+        val alone = quiz.filter { q -> q.choices.count { '、' in it } == 1 }
+        val longest = quiz.filter { q -> q.choices.count { it.length == q.choices.maxOf(String::length) } == 1 }
+        val longestCorrect = longest.count { q -> q.answerText.length == q.choices.maxOf(String::length) }
+        // Monitor aggregate clues, without prescribing the wording or lengths of individual answers.
+        assertTrue("unique comma often gives the answer away", alone.count { '、' in it.answerText } * 2 <= alone.size)
+        assertTrue("unique longest is right $longestCorrect/${longest.size}", longestCorrect * 3 <= longest.size)
+    }
+
     @Test fun poolIdsAreUniqueAndByIdResolvesEveryQuestion() {
         val dup = Questions.pool.groupBy { it.id }.filterValues { it.size > 1 }.keys
         assertTrue("duplicate ids: $dup", dup.isEmpty())
@@ -493,14 +513,23 @@ class QuestionsTest {
         assertEquals(Questions.all.size, Questions.all.map { it.id }.distinct().size)
     }
 
-    @Test fun duplicatePromptsAreOnlyAllowedWithDifferentFiguresAndAllQuestionsHaveReferenceLinks() {
+    @Test fun promptsAreDistinctAndReferencesNeverSubstituteASearchHomePage() {
         assertEquals(Questions.pool.size, Questions.pool.map { it.prompt to it.figure }.distinct().size)
         Questions.pool.forEach { question ->
             val reference = QuestionSources.referenceFor(question)
-            assertTrue("q=${question.id}", reference.url.startsWith("https://"))
+            assertTrue("q=${question.id}", reference.title.isNotBlank())
+            if (reference.isSource) assertTrue("q=${question.id}", reference.url != null)
+            reference.url?.let {
+                assertTrue("q=${question.id}", it.startsWith("https://"))
+                assertFalse("q=${question.id}", it.contains("ndlsearch.ndl.go.jp"))
+            }
         }
-        val unverified = Questions.pool.first { it.source == "一般的な贈答マナー" }
-        assertFalse(QuestionSources.referenceFor(unverified).isSource)
+        val unverified = QuestionSources.referenceFor(requireNotNull(Questions.byId("manner11")))
+        assertFalse(unverified.isSource)
+        assertEquals(null, unverified.url)
+        (MustKnow.ids + listOf("society12", "manner9", "manner5", "manner49")).forEach { id ->
+            assertTrue(id, QuestionSources.referenceFor(requireNotNull(Questions.byId(id))).isSource)
+        }
     }
 
     @Test fun revisedTrafficAndGeographyQuestionsMatchTheCorrectedFacts() {

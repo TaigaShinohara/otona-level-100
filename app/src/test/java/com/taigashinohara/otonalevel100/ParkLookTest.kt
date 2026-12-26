@@ -159,7 +159,7 @@ class ParkLookTest {
         s.saveSession(ProgressStore.SavedSession(
             ids.map { ProgressStore.SavedItem(it, requireNotNull(Questions.byId(it)).choices.indices.toList()) },
             index = index, correct = results.count { it == '1' }, xp = 45, streak = 2, startXp = s.xp - 45, mode = mode,
-            answered = false, chosen = -1, counted = false, results = results, startLevel = s.levelFloor))
+            answered = false, chosen = -1, counted = false, results = results, startLevel = s.levelFloor, lastAnswerDay = ProgressStore.today()))
 
     private fun quiz(n: Int) = Questions.all.filter { it.type != QType.CARD && it.figure.isEmpty() }.take(n).map { it.id }
 
@@ -176,7 +176,7 @@ class ParkLookTest {
 
     private fun walk(suffix: String) {
         notice("park-notice0$suffix", "ホーム", "今日の5問を新しくはじめる")
-        notice("park-notice1$suffix", "復習", "もう一度練習（4問）")
+        notice("park-notice1$suffix", "復習", "4問を復習する")
         notice("park-notice2$suffix", "カテゴリ", "ことわざ。", "ことわざに挑戦")
         notice("park-genre-list$suffix", "カテゴリ", "一覧から選ぶ")
         screen("park-warden$suffix", ::progress) { tap(it, "園の案内"); tapNotice("管理人の独り言") }

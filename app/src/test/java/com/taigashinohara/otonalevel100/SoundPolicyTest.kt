@@ -10,14 +10,26 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** SEはサイレント以外で再生する。 */
+/** 音を有効にした後も、端末側のサイレントを尊重する。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SoundPolicyTest {
 
     @Test
+    fun startsQuietInEveryRingerMode() {
+        val context = RuntimeEnvironment.getApplication()
+        assertFalse(SoundPolicy.isEnabled(context))
+        for (mode in listOf(AudioManager.RINGER_MODE_NORMAL, AudioManager.RINGER_MODE_VIBRATE, AudioManager.RINGER_MODE_SILENT)) {
+            ringer(context).ringerMode = mode
+            assertFalse(SoundPolicy.allowsSound(context))
+            assertFalse(MusicPolicy.allowsMusic(context))
+        }
+    }
+
+    @Test
     fun silentModeMutesSound() {
         val context = RuntimeEnvironment.getApplication()
+        SoundPolicy.setEnabled(context, true)
         ringer(context).ringerMode = AudioManager.RINGER_MODE_SILENT
         assertFalse(SoundPolicy.allowsSound(context))
     }
@@ -25,6 +37,7 @@ class SoundPolicyTest {
     @Test
     fun vibrateModeAllowsSound() {
         val context = RuntimeEnvironment.getApplication()
+        SoundPolicy.setEnabled(context, true)
         ringer(context).ringerMode = AudioManager.RINGER_MODE_VIBRATE
         assertTrue(SoundPolicy.allowsSound(context))
     }
@@ -32,6 +45,7 @@ class SoundPolicyTest {
     @Test
     fun normalModeAllowsSound() {
         val context = RuntimeEnvironment.getApplication()
+        SoundPolicy.setEnabled(context, true)
         ringer(context).ringerMode = AudioManager.RINGER_MODE_NORMAL
         assertTrue(SoundPolicy.allowsSound(context))
     }

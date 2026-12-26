@@ -3,6 +3,7 @@ package com.taigashinohara.otonalevel100
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
@@ -117,7 +118,11 @@ class OnboardingTest {
         val r = Rect()
         assertTrue(b.getGlobalVisibleRect(r))
         assertEquals("$where: 操作が欠けている", b.height, r.height())
-        for (t in listOf("スキップ").mapNotNull(::button)) assertEquals("$where: 1行に入らない", 1, t.lineCount)
+        for (name in listOf("スキップ", "音 OFF")) {
+            val t = requireNotNull(button(name))
+            assertEquals("$where: 1行に入らない", 1, t.lineCount)
+            assertTrue("$where: 欠けている", t.layout.getLineWidth(0) <= t.width - t.compoundPaddingLeft - t.compoundPaddingRight)
+        }
     }
 
     private fun answerTrial(worry: Worry, right: Boolean): Question {
@@ -138,29 +143,25 @@ class OnboardingTest {
         page("00-hook"); press("もう子供じゃない")
         page("01-choice", false)
         press(worry.choice)
-        assertEquals("称賛を読む間は進まない", 1, pager().currentItem)
-        assertTrue(worry.praise.any(::sees))
-        page("01-choice-reacted", false)
-        settle(1200)
-        assertTrue(sees(worry.match)); assertTrue(sees(worry.reason))
-        page("02-match"); press("次へ")
-        assertTrue(sees("大人レベル100")); page("03-goal"); press("次へ")
-        val values = listOf("使う場面ごと", "レベルは下がらない").let { if (worry == Worry.UNSURE) it.reversed() else it }
-        for ((i, v) in values.withIndex()) { assertTrue(v, sees(v)); page("0${4 + i}-value"); press("次へ") }
-        for ((i, s) in Step.entries.withIndex()) { assertTrue(sees(s.title)); page("0${6 + i}-step"); press("次へ") }
+        assertEquals(1, pager().currentItem)
+        settle(400)
+        assertEquals("挑発と場面選択の直後に本物の1問", 2, pager().currentItem)
+        assertTrue(sees(requireNotNull(Questions.byId(worry.trialId)).prompt))
         assertTrue(button("あとで試す") != null)
-        page("09-trial", false)
+        val choices = Questions.byId(worry.trialId)!!.choices
+        assertTrue("最初の選択肢を見つけられる", choices.any { button(it) != null })
+        page("02-trial", false)
         val q = answerTrial(worry, right)
-        page("09-trial-reacted", false)
-        settle(1200)
-        assertTrue(sees(q.explanation)); page("10-outcome")
+        page("02-trial-reacted", false)
+        settle(700)
+        assertEquals(3, pager().currentItem)
+        assertTrue(sees(q.explanation))
+        assertTrue(views().filterIsInstance<TextView>().any { it.text.toString() == q.everydayUse })
+        page("03-outcome")
         press("もどる")
         assertNull("答えは変えられない", shown().filterIsInstance<Button>().firstOrNull { it.tag in q.choices && it.isEnabled })
-        press("答え合わせを見る"); press("次へ")
-        assertTrue(sees("夢の遊園地の外へ")); page("11-dawn"); press("次へ")
-        assertTrue(sees("残り4問")); page("12-start"); press("残り4問を解く")
-        assertTrue(Onboarding.READY.any(::sees))
-        settle(1200)
+        press("答え合わせを見る")
+        press("残り4問を解く")
     }
 
     @Test
@@ -176,11 +177,37 @@ class OnboardingTest {
         assertEquals("同じ問題は二度出ない", 5, saved.items.map { it.qid }.toSet().size)
         assertTrue(saved.items.all { Questions.byId(it.qid)!!.category in Worry.MANNERS.genres })
         assertTrue(sees(Questions.byId(saved.items[1].qid)!!.prompt))
-        capture("13-second-question")
+        capture("04-second-question")
     }
 
     @Test
-    fun まだわからない人には価値の順を変え_誤答でも先へ進める() {
+    fun 入園から全問外しても初回にひまわりと見送りの言葉に会える() {
+        walk(Worry.MANNERS, right = false, shot = null)
+        val items = store.loadSession()!!.items
+        var taunts = 0
+        for (i in 1 until items.size) {
+            val q = Questions.byId(items[i].qid)!!
+            if (q.type == QType.CARD) {
+                press("カードをめくる")
+                press("まだだった")
+            } else {
+                press(q.choices[(q.answerIndex + 1) % 4])
+            }
+            if (sees(Warden.NURSERY.wrong)) taunts++
+            press(if (i == items.lastIndex) "結果を見る" else "次へ")
+        }
+        assertEquals(1, taunts)
+        assertTrue(sees("ひまわりの切符"))
+        assertTrue(sees("お疲れ様でした"))
+        assertFalse(store.notebookFound)
+        assertEquals("00000", store.loadSession()!!.results)
+        assertEquals(0, store.xp)
+        assertEquals(1, store.sessionsDone)
+        capture("first-five-misses")
+    }
+
+    @Test
+    fun まだわからないを選んで間違えても先へ進める() {
         walk(Worry.UNSURE, right = false, shot = "unsure")
         val saved = requireNotNull(store.loadSession())
         assertEquals(0, saved.correct)
@@ -215,7 +242,7 @@ class OnboardingTest {
         val y = a.window.decorView.height / 2f
         touch(x, y)
         assertEquals("直後の二度押しでは進まない", 1, pager().currentItem)
-        settle(300)
+        settle(260)
         touch(x, y)
         assertEquals("触れたらすぐ進む", 2, pager().currentItem)
         settle(2000)
@@ -225,7 +252,6 @@ class OnboardingTest {
     @Test
     fun あとで試すは記録を残さずホームへ渡す() {
         launch(); press("もう子供じゃない"); press(Worry.PAPERS.choice); settle(1200)
-        repeat(Scene.TRIAL.ordinal - Scene.MATCH.ordinal) { press("次へ") }
         press("あとで試す")
         assertTrue(onHome())
         assertEquals(0, store.totalAnswered)
@@ -233,7 +259,38 @@ class OnboardingTest {
         launch()
         assertTrue("二度は出ない", onHome())
         press("今日の5問をはじめる")
-        assertTrue(store.loadSession()!!.items.all { Questions.byId(it.qid)!!.category in Worry.PAPERS.genres })
+        val items = requireNotNull(store.loadSession()).items
+        assertEquals(Worry.PAPERS.trialId, items.first().qid)
+        assertEquals(5, items.map { it.qid }.distinct().size)
+        assertTrue(items.all { Questions.byId(it.qid)!!.category in Worry.PAPERS.genres })
+    }
+
+    @Test
+    fun あとで試すから3問でも保留した問いが最初に戻る() {
+        launch(); press("もう子供じゃない"); press(Worry.UNSURE.choice); settle(400)
+        press("あとで試す")
+        press("かるく3問")
+        val items = requireNotNull(store.loadSession()).items
+        assertEquals(Worry.UNSURE.trialId, items.first().qid)
+        assertEquals(3, items.map { it.qid }.distinct().size)
+    }
+
+    @Test
+    fun 音は初回オフで_案内とホームが同じ選択を共有する() {
+        RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java).ringerMode =
+            AudioManager.RINGER_MODE_SILENT
+        launch()
+        val toggle = requireNotNull(button("音 OFF"))
+        assertTrue(toggle.createAccessibilityNodeInfo().isCheckable)
+        assertFalse(toggle.createAccessibilityNodeInfo().isChecked)
+        press("音 OFF")
+        assertTrue(toggle.createAccessibilityNodeInfo().isChecked)
+        assertTrue(SoundPolicy.isEnabled(a))
+        assertFalse("手動でオンでも端末のサイレントを優先", SoundPolicy.allowsSound(a))
+        press("スキップ")
+        assertTrue(onHome())
+        press("音 ON")
+        assertFalse(SoundPolicy.isEnabled(a))
     }
 
     @Test
@@ -251,7 +308,7 @@ class OnboardingTest {
         assertEquals(1, pager().currentItem)
         assertTrue(button("✓ ${Worry.MANNERS.choice}") != null)
         press(Worry.UNSURE.choice); settle(1200)
-        assertTrue(sees(Worry.UNSURE.match))
+        assertTrue(sees(requireNotNull(Questions.byId(Worry.UNSURE.trialId)).prompt))
         press("もどる"); press("もどる")
         assertEquals(0, pager().currentItem)
         assertFalse("最初のページでは端末の動きに任せる", a.onBackPressedDispatcher.hasEnabledCallbacks())
@@ -260,14 +317,18 @@ class OnboardingTest {
     @Test
     fun 答えたあとに閉じても続きから始まり_二重に採点しない() {
         launch(); press("もう子供じゃない"); press(Worry.MANNERS.choice); settle(1200)
-        repeat(Scene.TRIAL.ordinal - Scene.MATCH.ordinal) { press("次へ") }
         answerTrial(Worry.MANNERS, right = true)
         val xp = store.xp
         launch()
-        assertEquals(Scene.TRIAL.ordinal, pager().currentItem)
+        assertEquals(Scene.OUTCOME.ordinal, pager().currentItem)
+        assertTrue(sees(requireNotNull(Questions.byId(Worry.MANNERS.trialId)).explanation))
+        capture("outcome-restored")
+        press("もどる")
         assertNull("答えたあとの「あとで試す」はない", button("あとで試す"))
-        capture("trial-restored")
-        press("答え合わせを見る"); press("次へ"); press("次へ"); press("残り4問を解く"); settle(1200)
+        press("もどる")
+        assertFalse(requireNotNull(button(Worry.PAPERS.choice)).isEnabled)
+        assertEquals(Worry.MANNERS, store.worry)
+        press("1問目を見る"); press("答え合わせを見る"); press("残り4問を解く")
         assertEquals(xp, store.xp)
         assertEquals(1, store.totalAnswered)
         assertEquals(1, store.loadSession()!!.index)
@@ -285,30 +346,66 @@ class OnboardingTest {
         launch(motion = true)
         play(800); press("もう子供じゃない"); play(800)
         press(Worry.MANNERS.choice); play(3000)
-        assertTrue(sees(Worry.MANNERS.match))
-        assertEquals("入場後は見出しが見えている", 1f, shown().first { it.text.toString() == Worry.MANNERS.match }.alpha)
-        capture("motion-match")
+        assertTrue(sees(requireNotNull(Questions.byId(Worry.MANNERS.trialId)).prompt))
+        capture("motion-trial")
+        answerTrial(Worry.MANNERS, true)
+        play(1800)
+        assertTrue(sees("最初の1問、正解！"))
+        press("もどる"); play(800)
+        assertTrue(button("答え合わせを見る") != null)
     }
 
     @Test
-    fun 窓ドットは5つまでで_端では止まる() {
-        assertEquals(0f, WindowDots.start(0f, 13))
-        assertEquals(0f, WindowDots.start(2f, 13))
-        assertEquals(1f, WindowDots.start(3f, 13))
-        assertEquals(4.5f, WindowDots.start(6.5f, 13))
-        assertEquals(8f, WindowDots.start(12f, 13))
-        assertEquals(0f, WindowDots.start(2f, 3))
-    }
-
-    @Test
-    fun 文言は決まりを守る() {
-        for (w in Worry.entries) {
-            assertEquals(3, w.praise.toSet().size)
-            assertTrue(Questions.byId(w.trialId)!!.difficulty == 1)
-            assertTrue(w.reason, w.genres.all { it in Questions.categories })
+    fun 旧13面でどのページまで進めても保存した回答があれば解説へ() {
+        assertEquals(1, Onboarding.VERSION)
+        assertEquals(Scene.HOOK, Onboarding.resume(0, false, false))
+        for (page in 1..12) {
+            assertEquals(Scene.OUTCOME, Onboarding.resume(page, true, true))
+            assertEquals(Scene.CHOICE, Onboarding.resume(page, false, false))
+            assertEquals(if (page == 1) Scene.CHOICE else Scene.TRIAL, Onboarding.resume(page, true, false))
         }
-        assertEquals(3, Step.entries.size)
-        assertEquals(3, Onboarding.RIGHT.size); assertEquals(3, Onboarding.MISSED.size); assertEquals(3, Onboarding.READY.size)
-        assertEquals(Scene.entries.toSet(), Onboarding.leaves(Worry.UNSURE).toSet())
+        val old = ProgressStore(RuntimeEnvironment.getApplication())
+        old.worry = Worry.PAPERS
+        old.onboardingPage = 8
+        launch()
+        assertTrue(sees(requireNotNull(Questions.byId("society8")).prompt))
+        assertEquals(0, store.totalAnswered)
+    }
+
+    @Test
+    fun 旧版で別の問題に答えていたら差し替えずその解説に戻る() {
+        val old = ProgressStore(RuntimeEnvironment.getApplication())
+        old.worry = Worry.PAPERS
+        old.onboardingPage = 12
+        val questions = listOf("society30", "society8", "society12", "society9", "society6")
+            .map { requireNotNull(Questions.byId(it)) }
+        val q = questions.first()
+        old.saveSession(ProgressStore.SavedSession(
+            questions.map { ProgressStore.SavedItem(it.id, it.choices.indices.toList()) },
+            index = 0, correct = 1, xp = 15, streak = 1, startXp = 0, mode = 0,
+            answered = true, chosen = q.answerIndex, counted = false, results = "1....", startLevel = 1))
+        old.totalAnswered = 1
+        old.xp = 15
+        launch()
+        assertTrue(sees("更新前の採点記録です。現在の解説はこちらです。\n${q.explanation}"))
+        press("残り4問を解く")
+        assertEquals(15, store.xp)
+        assertEquals(1, store.totalAnswered)
+        assertEquals(q.id, store.loadSession()!!.items.first().qid)
+        assertEquals(1, store.loadSession()!!.index)
+    }
+
+    @Test
+    fun 選んだ場面から4択の1問を出す() {
+        assertEquals(listOf("keigo2", "society8", "society12"), Worry.entries.map { it.trialId })
+        for (w in Worry.entries) {
+            val q = requireNotNull(Questions.byId(w.trialId))
+            assertEquals(QType.QUIZ, q.type)
+            assertEquals(4, q.choices.size)
+            assertEquals(1, q.difficulty)
+            assertTrue(w.genres.isEmpty() || q.category in w.genres)
+            assertTrue(w.genres.all { it in Questions.categories })
+        }
+        assertEquals(4, Scene.entries.size)
     }
 }

@@ -8,16 +8,16 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * BGMを鳴らすかどうか。SEと同じく、サイレントのときだけ消し、バイブでは鳴らす。
+ * BGMはアプリの音がオンで、端末が通常かバイブのときだけ鳴らす。
  * そのうえで、スマホがすでに音楽を流しているときは鳴らさない（聴いている音楽の上に重ねない）。
  */
 object MusicPolicy {
-    fun allows(ringerMode: Int, otherMusicPlaying: Boolean): Boolean =
-        ringerMode != AudioManager.RINGER_MODE_SILENT && !otherMusicPlaying
+    fun allows(ringerMode: Int, otherMusicPlaying: Boolean, enabled: Boolean): Boolean =
+        enabled && ringerMode != AudioManager.RINGER_MODE_SILENT && !otherMusicPlaying
 
     fun allowsMusic(context: Context): Boolean = try {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        audio != null && allows(audio.ringerMode, audio.isMusicActive)
+        audio != null && allows(audio.ringerMode, audio.isMusicActive, SoundPolicy.isEnabled(context))
     } catch (e: Exception) {
         false
     }
@@ -81,7 +81,10 @@ object Music {
 
     /** 開いている間に着信モードが変わったとき。サイレントなら止め、バイブか通常モードに戻れば続きから流す。 */
     fun followRinger(context: Context) {
-        if (SoundPolicy.allowsSound(context)) start(context) else pause()
+        if (SoundPolicy.allowsSound(context)) start(context) else {
+            pause()
+            Sounds.stop()
+        }
     }
 
     /** アプリを離れたとき。位置は残し、次に開いたら続きから流す。 */
@@ -116,7 +119,7 @@ object Music {
             setOnPreparedListener { mp ->
                 if (mp !== player) return@setOnPreparedListener
                 prepared = true
-                if (wanted) play(mp)
+                if (wanted && SoundPolicy.allowsSound(app)) play(mp) else wanted = false
             }
             setOnErrorListener { mp, _, _ ->
                 if (mp === player) {

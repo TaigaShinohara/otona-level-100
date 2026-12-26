@@ -3,9 +3,12 @@ package com.taigashinohara.otonalevel100
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Looper
+import android.view.View
+import android.widget.Button
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,7 +25,10 @@ import java.time.Duration
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
 class MusicTest {
     @org.junit.Before
-    fun onboardingAlreadySeen() = finishOnboarding()
+    fun onboardingAlreadySeen() {
+        finishOnboarding()
+        SoundPolicy.setEnabled(RuntimeEnvironment.getApplication(), true)
+    }
 
     @Before
     fun fakeTrack() {
@@ -33,6 +39,51 @@ class MusicTest {
     fun releaseAll() {
         Music.release()
         Sounds.release()
+    }
+
+    private fun toggle(activity: MainActivity, label: String) {
+        val matches = ArrayList<View>()
+        activity.window.decorView.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT)
+        matches.filterIsInstance<Button>().single { it.text.toString() == label }.performClick()
+    }
+
+    @Test
+    fun homeChangesMusicImmediatelyAndKeepsTheSettingAfterRestart() {
+        SoundPolicy.setEnabled(RuntimeEnvironment.getApplication(), false)
+        ringer(AudioManager.RINGER_MODE_VIBRATE)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        settle()
+        assertFalse(playing())
+        toggle(activity, "音 OFF")
+        settle()
+        assertTrue(playing())
+        val player = requireNotNull(Music.player)
+        toggle(activity, "音 ON")
+        assertFalse(playing())
+        toggle(activity, "音 OFF")
+        settle()
+        assertTrue(playing())
+        assertSame(player, Music.player)
+        controller.pause().stop().destroy()
+        Music.release()
+        val next = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        settle()
+        assertTrue(playing())
+        toggle(next, "音 ON")
+        ringer(AudioManager.RINGER_MODE_NORMAL)
+        assertFalse(playing())
+    }
+
+    @Test
+    fun turningOffWhileWaitingForOtherAudioCancelsTheRetry() {
+        ringer(AudioManager.RINGER_MODE_NORMAL)
+        otherMusic(true)
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        toggle(activity, "音 ON")
+        otherMusic(false)
+        repeat(4) { settle() }
+        assertFalse(playing())
     }
 
     @Test

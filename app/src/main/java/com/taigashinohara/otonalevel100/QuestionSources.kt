@@ -1,10 +1,85 @@
 package com.taigashinohara.otonalevel100
 
-data class QuestionReference(val title: String, val url: String, val isSource: Boolean)
+data class QuestionReference(val title: String, val url: String?, val isSource: Boolean)
 
 object QuestionSources {
     /** Documents checked against a question, or named explicitly in its original source field. */
     private val direct = mapOf(
+        "manner3" to "https://www.pi.jtua.or.jp/aichi/wp-content/uploads/sites/4/2022/03/98083b5d99f66996637b6425e31ed777.pdf#page=4",
+        "manner7" to "https://www.niwaka.com/ksm/radio/wedding/guest-manners/on-the-day/20/",
+        "manner18" to "https://www.niwaka.com/ksm/radio/wedding/guest-speach/friends/10/",
+        "manner20" to "https://www.koekisha.co.jp/chiebukuro/choumon/",
+        "manner24" to "https://www.mistore.jp/gifts/choji/funeral_manner",
+        "manner32" to "https://www.mistore.jp/moodmarkgift/?p=17980",
+        "manner33" to "https://www.mistore.jp/moodmark/temiyage/",
+        "manner58" to "https://www.sugita-ace.co.jp/column/2013/entry687.html",
+        "kanji1" to "https://kotobank.jp/word/%E6%9C%88%E6%A5%B5-2063148",
+        "kanji10" to "https://www.mlit.go.jp/common/001461086.pdf#page=7",
+        "kanji31" to "https://kotobank.jp/word/%E9%80%B2%E6%8D%97-538441",
+        "kanji49" to "https://kotobank.jp/word/%E8%A8%83%E5%A0%B1-620217",
+        "sign37" to "https://www.npa.go.jp/bureau/traffic/anzen/poster/r4jitensya-helmet_leaflet.pdf#page=2",
+        "society40" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1120.htm",
+        "digital3" to "https://www.ipa.go.jp/security/10threats/eid2eo0000005231-att/kaisetsu_2025_kojin.pdf#page=33",
+        "digital13" to "https://www.ipa.go.jp/security/anshin/attention/2023/mgdayori20230411.html",
+        "safety6" to "https://www.mlit.go.jp/river/risk_communication/about_flood01.html",
+        "proverb20" to "https://www.bunka.go.jp/seisaku/kokugo_nihongo/kokugo_shisaku/kotoba_shokudo/pdf/kotoba_1.pdf#page=4",
+        "health7" to "https://ganjoho.jp/public/pre_scr/screening/stomach.html",
+        "health20" to "https://www.gov-online.go.jp/article/201603/entry-8034.html",
+        "geo19" to "https://www.jreast.co.jp/kippu/03.html",
+        "life2" to "https://www.caa.go.jp/policies/policy/local_cooperation/local_consumer_administration/meeting_001/2026/assets/local_cooperation_cms204_260430_14.pdf#page=22",
+        "life18" to "https://www.tfd.metro.tokyo.lg.jp/content/000012117.pdf#page=17",
+        "life20" to "https://www.mlit.go.jp/common/001016470.pdf#page=18",
+        "biz1" to "https://www.nagoya-cu.ac.jp/media/guidelines_04_mail_2023.pdf#page=4",
+        "biz4" to "https://www.moj.go.jp/content/001458000.pdf#page=47",
+        "biz5" to "https://biz.moneyforward.com/invoice/basic/62545/",
+        "num13" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shohi/6371.htm",
+        "num15" to "https://www.sfkoutori.or.jp/ippansoudanjirei/%E5%BE%92%E6%AD%A9%E6%89%80%E8%A6%81%E6%99%82%E9%96%93%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/",
+        "econ1" to "https://www.nomura.co.jp/fin-wing/glossary/inflation/index.html",
+        "econ2" to "https://www.boj.or.jp/about/education/oshiete/intl/g18.htm",
+        "kata8" to "https://kotobank.jp/word/%E3%81%88%E3%81%B3%E3%81%A7%E3%82%93%E3%81%99-3145292",
+        "keigo14" to "https://www.mext.go.jp/content/20260721-mxt_syogai01-000046290_2.pdf#page=129",
+        "keigo53" to "https://jsite.mhlw.go.jp/kyoto-roudoukyoku/content/contents/002318258.pdf#page=11",
+        "keigo55" to "https://www.post.japanpost.jp/enjoy/culture/howto/navi/mame_dear.html",
+        "manner9" to "https://www.city.kudamatsu.lg.jp/kyuushoku/kosodate/gakkou/kyuushoku/documents/kyuushokudayorir402.pdf#page=2",
+        "kanji22" to "https://kotobank.jp/word/%E4%B8%96%E8%AB%96%E8%AA%BF%E6%9F%BB-87952",
+        "kanji33" to "https://kotobank.jp/word/%E6%BC%8F%E6%B4%A9-662475",
+        "kanji34" to "https://kotobank.jp/word/%E6%8D%8F%E9%80%A0-576232",
+        "kanji40" to "https://kotobank.jp/word/%E8%80%81%E8%88%97-522456",
+        "sign44" to "https://www.npa.go.jp/koutsuu/menkyo20/leafret2.pdf#page=4",
+        "society1" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/gensen/2502.htm",
+        "society4" to "https://www.nta.go.jp/publication/pamph/koho/kurashi/html/02_1.htm",
+        "society13" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/sozoku/4152.htm",
+        "society19" to "https://www.boj.or.jp/note_tfjgs/note/outline/",
+        "society26" to "https://www.hellowork.mhlw.go.jp/insurance/insurance_basicbenefit.html",
+        "society27" to "https://www.hellowork.mhlw.go.jp/enterprise/laborlaw.html",
+        "society30" to "https://myna.go.jp/html/moving_oss_procedure_list.html",
+        "society33" to "https://www.no-trouble.caa.go.jp/what/doortodoorsales/index.html",
+        "society34" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/sozoku/4158.htm",
+        "society48" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/inshi/7105.htm",
+        "society51" to "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudoukijun/roudouzikan/index.html",
+        "food1" to "https://www.caa.go.jp/policies/policy/food_labeling/food_labeling_act/assets/food_labeling_cms201_260401_30.pdf#page=33",
+        "food2" to "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/shokuhin/syokuchu/01_00008.html",
+        "food9" to "https://www.caa.go.jp/policies/policy/food_labeling/meeting_materials/assets/food_labeling_cms206_20231201_01.pdf#page=5",
+        "food12" to "https://www.mhlw.go.jp/content/11135000/000708827.pdf#page=28",
+        "food14" to "https://www.maff.go.jp/j/seisan/tokusan/cha/attach/pdf/tea_life-1.pdf#page=1",
+        "law2" to "https://www.no-trouble.caa.go.jp/qa/advertising.html",
+        "law5" to "https://www.caa.go.jp/publication/pamphlet/assets/consumer_transaction_cms201_260201_01.pdf#page=3",
+        "law8" to "https://www.mlit.go.jp/jutakukentiku/house/teishaku/111215-4.htm",
+        "law13" to "https://www.check-roudou.mhlw.go.jp/qa/roudousya/kaiko/q4.html",
+        "law14" to "https://www.post.japanpost.jp/question/75.html",
+        "law16" to "https://www.caa.go.jp/policies/policy/representation/fair_labeling/stealth_marketing/",
+        "law20" to "https://www.caa.go.jp/policies/policy/local_cooperation/local_consumer_administration/hotline/",
+        "econ7" to "https://www.fsa.go.jp/policy/payoff/",
+        "sci1" to "https://www.jma.go.jp/jma/kishou/know/faq/faq4.html",
+        "sci14" to "https://www.jma.go.jp/jma/kishou/know/faq/faq27.html",
+        "sci15" to "https://www.jma.go.jp/jma/kishou/know/bosai/kishojoho_senjoukousuitai.html",
+        "health18" to "https://www.mhlw.go.jp/topics/bukyoku/iyaku/d_health/dl/2013_panf.pdf#page=4",
+        "life5" to "https://www.nite.go.jp/data/000155484.pdf#page=4",
+        "life11" to "https://www.env.go.jp/guide/info/ecojin/eye/20230301.html",
+        "digital11" to "https://www.faq.kokusen.go.jp/faq/show/1608?site_domain=default",
+        "biz12" to "https://www.invoice-kohyo.nta.go.jp/about-toroku/",
+        "biz15" to "https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/pdf/0024005-113_r603.pdf#page=34",
+        "seijin4" to "https://www.moj.go.jp/MINJI/minji07_00238",
         "health17" to "https://www.mhlw.go.jp/kokoro/parent/consultation/window/window_01.html",
         "safety16" to "https://www.gov-online.go.jp/tokusyu/bousai/preparation.html",
         "sci17" to "https://www.jma.go.jp/jma/press/2604/30a/happyo_kijun_20260430_2.pdf",
@@ -18,15 +93,12 @@ object QuestionSources {
         "biz17" to "https://www.jftc.go.jp/toriteki/toriteki_qa.html",
         "shinkoku2" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1120.htm",
         "shinkoku3" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1900.htm",
-        "society8" to "https://www.nenkin.go.jp/service/kounen/hokenryo/nofu/20121026.html",
         "society9" to "https://www.hellowork.mhlw.go.jp/insurance/insurance_guide.html",
         "kanji52" to "https://kotobank.jp/word/%E6%83%9C%E6%95%97-547386",
         "sign32" to "https://www.npa.go.jp/bureau/traffic/20241113kyousoku.pdf#page=66",
         "sign40" to "https://www.hkd.mlit.go.jp/ks/douro_keikaku/qgmend0000002lj3.html",
-        "sign1" to "https://www.skr.mlit.go.jp/road/hyousiki/h_annai/roadsign/files/dourohyousikiichiran.pdf",
         "oseibo1" to "https://business.mistore.jp/magazine/article/4566",
         "oseibo2" to "https://www.mistore.jp/miguide/manner/season/index02.html",
-        "sign3" to "https://www.skr.mlit.go.jp/road/hyousiki/h_annai/roadsign/files/dourohyousikiichiran.pdf",
         "health1" to "https://www.mhlw.go.jp/content/12002000/001700435.pdf",
         "health2" to "https://www.mhlw.go.jp/content/11121000/001392834.pdf",
         "health3" to "https://kakarikata.mhlw.go.jp/kakaritsuke/motou.html",
@@ -73,7 +145,35 @@ object QuestionSources {
         "shinkoku1" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2024.htm",
         "society35" to "https://laws.e-gov.go.jp/law/129AC0000000089#Mp-At_1042",
         "seijin2" to "https://laws.e-gov.go.jp/law/129AC0000000089#Mp-At_4",
-    )
+    ) + buildMap {
+        fun source(url: String, vararg ids: String) = ids.forEach { put(it, url) }
+        source("https://www.skr.mlit.go.jp/road/hyousiki/h_annai/roadsign/files/dourohyousikiichiran.pdf",
+            "sign1", "sign3", "sign5", "sign6", "sign23", "sign60")
+        source("https://www.umk.co.jp/udoki/20210417.html",
+            "manner4", "manner12", "manner54")
+        source("https://www.bunka.go.jp/seisaku/kokugo_nihongo/kokugo_shisaku/hinto/pdf/94222601_03.pdf#page=2",
+            "keigo2", "keigo13", "keigo60", "manner60")
+        source("https://www.mistore.jp/miguide/manner/chouji/index01.html",
+            "manner2", "manner25", "manner39", "manner43")
+        source("https://www.gltjp.com/ja/article/item/10055/",
+            "manner5", "manner49")
+        source("https://www.mistore.jp/gifts/knowledge/goshugi",
+            "manner15", "manner21", "manner22")
+        source("https://www.maff.go.jp/j/heya/sodan/1911/01.html",
+            "manner47", "manner51", "manner52")
+        source("https://www.nenkin.go.jp/tokusetsu/tekiyokakudai_kojin.files/seidoannai_merit.pdf#page=1",
+            "society8", "society50")
+        source("https://www.nta.go.jp/taxes/shiraberu/taxanswer/hotei/7411.htm",
+            "society11", "society44")
+        source("https://www.nite.go.jp/data/000152838.pdf#page=3",
+            "life4", "life8")
+        source("https://www.caa.go.jp/policies/policy/representation/household_goods/guide/wash_02.html",
+            "life9", "life17")
+        source("https://www.ipa.go.jp/security/10threats/omgdg50000008fi8-att/setsumei_2026_kojin.pdf#page=7",
+            "digital1", "digital2")
+        source("https://www.npa.go.jp/bureau/cyber/countermeasures/phishing.html",
+            "digital4", "digital5", "digital6")
+    }
 
     private val namedDocuments = mapOf(
         "文化庁「敬語の指針」" to "https://www.bunka.go.jp/seisaku/bunkashingikai/sokai/sokai_6/pdf/keigo_tousin.pdf",
@@ -89,67 +189,24 @@ object QuestionSources {
         "労働基準法" to "https://laws.e-gov.go.jp/law/322AC0000000049",
     )
 
-    /** A topic or agency link helps readers find the source without claiming item-level verification. */
+    /** Only topical resources here. No generic search or agency home pages. */
     private val referenceSites = mapOf(
         "東京電力パワーグリッド" to "https://pgservice1.tepco.co.jp/2024/06/04/earth-leakage-breaker/",
         "常用漢字表" to "https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kijun/naikaku/kanji/joyokanjisakuin/index.html",
         "常用漢字表・辞書類" to "https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kijun/naikaku/kanji/joyokanjisakuin/index.html",
         "警察庁" to "https://www.npa.go.jp/bureau/traffic/koutsuuannzennjyouhou.html",
         "警察庁 道路標識" to "https://www.npa.go.jp/bureau/traffic/koutsuuannzennjyouhou.html",
-        "厚生労働省" to "https://www.mhlw.go.jp/",
-        "総務省" to "https://www.soumu.go.jp/",
-        "文化庁" to "https://www.bunka.go.jp/",
-        "文化庁・国語辞典" to "https://www.bunka.go.jp/seisaku/kokugo_nihongo/kotobanojouhou/search.html",
         "国税庁" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/index2.htm",
-        "消防庁" to "https://www.fdma.go.jp/",
-        "総務省消防庁" to "https://www.fdma.go.jp/",
-        "消費者庁" to "https://www.caa.go.jp/",
         "IPA（情報処理推進機構）" to "https://www.ipa.go.jp/security/",
-        "内閣府（防災）" to "https://www.bousai.go.jp/",
-        "農林水産省" to "https://www.maff.go.jp/",
-        "国土地理院" to "https://www.gsi.go.jp/",
-        "国土交通省" to "https://www.mlit.go.jp/",
-        "日本年金機構" to "https://www.nenkin.go.jp/",
-        "観光庁" to "https://www.mlit.go.jp/kankocho/",
-        "気象庁" to "https://www.jma.go.jp/",
-        "環境省" to "https://www.env.go.jp/",
-        "国立国会図書館レファレンス" to "https://crd.ndl.go.jp/reference/",
         "国立天文台 暦計算室" to "https://eco.mtk.nao.ac.jp/koyomi/",
-        "NITE（製品評価技術基盤機構）" to "https://www.nite.go.jp/",
-        "資源エネルギー庁" to "https://www.enecho.meti.go.jp/",
-        "法務省" to "https://www.moj.go.jp/",
-        "経済産業省" to "https://www.meti.go.jp/",
-        "中小企業庁" to "https://www.chusho.meti.go.jp/",
-        "金融庁" to "https://www.fsa.go.jp/",
-        "日本銀行" to "https://www.boj.or.jp/",
-        "内閣府" to "https://www.cao.go.jp/",
-        "総務省統計局" to "https://www.stat.go.jp/",
-        "文部科学省" to "https://www.mext.go.jp/",
-        "国立国語研究所" to "https://www.ninjal.ac.jp/",
-        "国民生活センター" to "https://www.kokusen.go.jp/",
-        "公正取引委員会" to "https://www.jftc.go.jp/",
-        "厚生労働省・日本年金機構" to "https://www.nenkin.go.jp/",
         "総務省・憲法" to "https://laws.e-gov.go.jp/law/321CONSTITUTION",
-        "厚生労働省・国民年金基金連合会" to "https://www.ideco-koushiki.jp/",
-        "厚生労働省・ハローワーク" to "https://www.hellowork.mhlw.go.jp/",
-        "ハローワーク" to "https://www.hellowork.mhlw.go.jp/",
         "総務省・公職選挙法" to "https://www.soumu.go.jp/senkyo/",
         "外務省" to "https://www.mofa.go.jp/mofaj/toko/passport/",
-        "国立国会図書館" to "https://www.ndl.go.jp/",
-        "こども家庭庁" to "https://www.cfa.go.jp/",
-        "日本高血圧学会" to "https://www.jpnsh.jp/",
-        "NEXCO各社" to "https://www.e-nexco.co.jp/",
-        "JR各社" to "https://www.jreast.co.jp/",
-        "高崎市" to "https://www.city.takasaki.gunma.jp/",
-        "法務省・厚生労働省" to "https://www.moj.go.jp/",
-        "総務省・各自治体の案内" to "https://www.soumu.go.jp/",
     )
 
     fun referenceFor(question: Question): QuestionReference {
         val document = direct[question.id] ?: namedDocuments[question.source]
         if (document != null) return QuestionReference(question.source, document, isSource = true)
-        val site = referenceSites[question.source]
-        if (site != null) return QuestionReference(question.source, site, isSource = false)
-        return QuestionReference("国立国会図書館サーチ", "https://ndlsearch.ndl.go.jp/", isSource = false)
+        return QuestionReference(question.source, referenceSites[question.source], isSource = false)
     }
 }

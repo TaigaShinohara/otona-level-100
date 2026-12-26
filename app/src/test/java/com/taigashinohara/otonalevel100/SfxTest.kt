@@ -27,10 +27,16 @@ import java.time.Duration
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
 class SfxTest {
     @org.junit.Before
-    fun onboardingAlreadySeen() = finishOnboarding()
+    fun onboardingAlreadySeen() {
+        finishOnboarding()
+        SoundPolicy.setEnabled(RuntimeEnvironment.getApplication(), true)
+    }
 
     @After
-    fun releaseSounds() = Sounds.release()
+    fun releaseSounds() {
+        Music.release()
+        Sounds.release()
+    }
 
     @Test
     fun firstTapWaitsForItsSampleAndPlaysOnceWithOriginalSettings() {
@@ -76,6 +82,22 @@ class SfxTest {
         Sounds.play(a, Sfx.CARD_FLIP)
         pool.notifyResourceLoaded(Sfx.CARD_FLIP.res, false)
         assertEquals(0, Sfx.entries.sumOf { pool.getResourcePlaybacks(it.res).size })
+    }
+
+    @Test
+    fun turningOffDropsPendingEffectsEvenIfEnabledBeforeLoadingFinishes() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.getSystemService(AudioManager::class.java).ringerMode = AudioManager.RINGER_MODE_NORMAL
+        val pool = shadowOf(requireNotNull(Sounds.pool)) as ShadowSoundPool
+        Sounds.play(a, Sfx.GRADUATE)
+        SoundPolicy.setEnabled(a, false)
+        Sounds.play(a, Sfx.CARD_FLIP)
+        SoundPolicy.setEnabled(a, true)
+        pool.notifyResourceLoaded(Sfx.GRADUATE.res, true)
+        pool.notifyResourceLoaded(Sfx.CARD_FLIP.res, true)
+        assertEquals(0, Sfx.entries.sumOf { pool.getResourcePlaybacks(it.res).size })
+        Sounds.play(a, Sfx.CARD_FLIP)
+        assertEquals(1, pool.getResourcePlaybacks(Sfx.CARD_FLIP.res).size)
     }
 
     @Test

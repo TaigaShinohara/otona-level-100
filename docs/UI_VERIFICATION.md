@@ -39,10 +39,10 @@ AGENTS.md「Pre-delivery UI verification standard」（2026-11-23、本人の決
 ## カバー範囲（最低ラインとの対応）
 
 - 起動直後の画面: ホーム（`home_firstScreen_renders`）
-- 初回の案内: `OnboardingTest`。全13ページを標準・320dp幅＋文字200%＋夜・
+- 初回の案内: `OnboardingTest`。全4ページを標準・320dp幅＋文字200%＋夜・
   タブレットで通して撮影し（`onboarding-*.png`）、選択の反映、試しの1問の
   記録と残り4問への引き継ぎ、スキップ、あとで試す、戻る、再開、二度押しを
-  検証。ほかのテストは `finishOnboarding()` で案内を済ませた状態から始める。
+  検証。旧13ページからの復元と音設定の引き継ぎも含める。ほかのテストは `finishOnboarding()` で案内を済ませた状態から始める。
 - その版で作り替えた画面: v0.9.0 で直した問題画面（`question`）とタブ遷移
   - `session_tabsStayEnabled_andSessionSurvivesTabLeave`: セッション中に
     全タブが有効なこと（v0.9.0 の修正の回帰テスト）、タブで離れても
@@ -50,6 +50,8 @@ AGENTS.md「Pre-delivery UI verification standard」（2026-11-23、本人の決
     戻れることを検証。カテゴリ画面も撮影。
   - `reviewScreen_renders`: 復習画面の描画と件数チップ。
   - `fullSession_reachesResult`: 5問を通しで解いて結果画面まで到達。
+
+- 日付またぎ、期日前の自主練、保留した初問、同じ選択肢での再開、場面練習、正解ゼロと満点、署名の確認は[変更記録](UX_IMPROVEMENTS.md)を参照。
 
 ## 初回結果（2026-11-23）
 

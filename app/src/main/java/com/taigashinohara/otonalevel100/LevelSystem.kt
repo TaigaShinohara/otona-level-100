@@ -126,17 +126,12 @@ object ReviewLogic {
     fun onSpotCheckMiss(state: State, today: Long): State =
         state.copy(dueDay = today + SPOT_CONFIRM_DAYS)
 
-    /**
-     * Whether a wrong answer is a spot-check miss ([onSpotCheckMiss]).
-     * Only a miss that is genuinely a spot check counts: the graduated
-     * question's +21-day check is due ([isSpotCheckDue]), or it is already
-     * awaiting confirmation. Missing a graduated question off-schedule
-     * (e.g. genre practice) is plain practice — the schedule is NOT pulled
-     * forward and no confirmation is queued, consistent with off-schedule
-     * answers earning no XP and not advancing the box.
-     */
-    fun isSpotCheckMiss(state: State?, correct: Boolean, awaitingConfirmation: Boolean, today: Long): Boolean =
-        !correct && state != null && (awaitingConfirmation || isSpotCheckDue(state, today))
+    /** Only a scheduled check can reschedule an already graduated question. */
+    fun isSpotCheckMiss(state: State?, correct: Boolean, today: Long): Boolean =
+        !correct && state != null && isSpotCheckDue(state, today)
+
+    fun canGraduateTomorrow(state: State, today: Long): Boolean =
+        state.dueDay == today + 1 && !isGraduated(state) && isGraduated(onAnswer(state, true, today + 1))
 
     /**
      * Graduated after 3 consecutive correct answers AND reaching box 3

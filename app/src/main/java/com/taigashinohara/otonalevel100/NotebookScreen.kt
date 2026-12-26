@@ -157,7 +157,7 @@ internal class NotebookScreen(
 
     private fun edit(initial: JournalEntry) {
         start(if (initial.farewell) "次の誰かへ" else "書き込み") { journalIndex() }
-        add(text("この端末だけに保存。入力中は下書きが残ります。", 14))
+        add(text("この端末だけに保存。入力中は下書きが残ります。署名はこのページ専用です。", 14))
         if (initial.farewell) add(text("最初のページを見つけた日の自分に、どんな言葉をかけたい？"))
         clipping(initial.question)
         var entry = initial

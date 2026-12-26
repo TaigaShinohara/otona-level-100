@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -18,7 +17,7 @@ import androidx.viewpager.widget.PagerAdapter
 import androidx.viewpager.widget.ViewPager
 
 /** 試しの1問。答えたあとは、今日の5問の1問目としてそのまま記録に残っている。 */
-internal data class Trial(val question: Question, val order: List<Int>, val chosen: Int) {
+internal data class Trial(val question: Question, val order: List<Int>, val chosen: Int, val legacy: Boolean = false) {
     val choices get() = order.map { question.choices[it] }
     val correct get() = order.getOrNull(chosen) == question.answerIndex
 }
@@ -38,15 +37,13 @@ internal class OnboardingScreen(
     private val form = OwlForm(0, OwlGrowth.PATH_NONE, 1)
     private var worry = store.worry
     private var trial = answered ?: freshTrial()
-    private var leaves = Onboarding.leaves(worry)
     private var tried = answered != null
     private val seen = mutableSetOf<Scene>()
-    private var lastPraise = ""
     private var stale = false
 
     private val back = host.quietButton("もどる") { goBack() }
     private val skip = host.quietButton("スキップ") { cancelWait(); host.leaveOnboarding() }
-    private val dots = WindowDots(host, Scene.entries.size, look)
+    private val dots = WindowDots(host, look)
     private val foot = View(host).apply { setBackgroundColor(Park.TEAL) }
     private val pages = Pages()
     private val book = PageBook()
@@ -62,9 +59,13 @@ internal class OnboardingScreen(
         orientation = VERTICAL
         val bar = LinearLayout(host).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         bar.addView(back, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(dots, LayoutParams(dp(96), dp(24)))
+        // 狭い画面では操作を優先し、飾りの窓は省く。
+        val sound = host.soundToggle()
+        if (resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.3f)
+            bar.addView(dots, LayoutParams(dp(68), dp(24)))
+        bar.addView(sound, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(skip, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        for (b in listOf(back, skip)) {
+        for (b in listOf(back, sound, skip)) {
             b.maxLines = 1
             b.setPadding(dp(4), dp(8), dp(4), dp(8))
             // 大きな文字でも、狭い画面の端で切れない大きさまでにとどめる。
@@ -74,9 +75,9 @@ internal class OnboardingScreen(
         addView(pages, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(foot, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
 
-        val first = store.onboardingPage.coerceIn(0, book.count - 1)
+        val first = Onboarding.resume(store.onboardingPage, worry != null, tried).ordinal
         // 途中から開いたとき、前のページの動きは済んだものとして扱う。
-        leaves.take(first).forEach { seen += it }
+        Scene.entries.take(first).forEach { seen += it }
         pages.adapter = book
         pages.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
             override fun onPageScrolled(position: Int, offset: Float, px: Int) { dots.position = position + offset }
@@ -85,7 +86,7 @@ internal class OnboardingScreen(
         })
         pages.setCurrentItem(first, false)
         dots.position = first.toFloat()
-        post { arrived(first) }
+        post { if (isAttachedToWindow) arrived(pages.currentItem) }
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -98,7 +99,7 @@ internal class OnboardingScreen(
     /** 端末の「戻る」も同じ道を通る。最初のページでは画面側が処理しない。 */
     fun goBack() {
         cancelWait()
-        if (pages.currentItem > 0) turnTo(pages.currentItem - 1)
+        if (pages.currentItem > 0) advanceTo(Scene.entries[pages.currentItem - 1])
     }
 
     private fun freshTrial(): Trial {
@@ -114,7 +115,7 @@ internal class OnboardingScreen(
         host.onboardingMoved(position)
         // 押せないだけでなく、読み上げでも出てこないようにする。場所は空けておく。
         back.visibility = if (position == 0) View.INVISIBLE else View.VISIBLE
-        val page = pages.findViewWithTag<Page>(leaves[position]) ?: return
+        val page = pages.findViewWithTag<Page>(Scene.entries[position]) ?: return
         page.enter()
         if (touchExploring()) page.title.post {
             page.title.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
@@ -126,7 +127,7 @@ internal class OnboardingScreen(
 
     // ---------- 反応 → 余韻 → 遷移 ----------
     private fun linger(then: () -> Unit) {
-        val base = if (touchExploring()) 4000 else 1100
+        val base = if (touchExploring()) 1600 else if (tried) 600 else 300
         val ms = if (Build.VERSION.SDK_INT >= 29) host.getSystemService(AccessibilityManager::class.java)
             ?.getRecommendedTimeoutMillis(base, AccessibilityManager.FLAG_CONTENT_TEXT) ?: base else base
         val next = Wait(then)
@@ -144,14 +145,9 @@ internal class OnboardingScreen(
         super.onDetachedFromWindow()
     }
 
-    private fun praise(lines: List<String>): String =
-        lines.filter { it != lastPraise }.random().also { lastPraise = it }
-
-    /** 反応のあとに開くページだけ、見出し → 絵 → 補足の順に入れる。 */
-    private fun openResult(leaf: Scene) {
-        pages.findViewWithTag<Page>(leaf)?.hold()
+    private fun advanceTo(leaf: Scene) {
         stale = true
-        turnTo(leaves.indexOf(leaf))
+        turnTo(leaf.ordinal)
         if (host.motionOff()) refresh()
     }
 
@@ -162,23 +158,21 @@ internal class OnboardingScreen(
         book.notifyDataSetChanged()
     }
 
-    private fun choose(picked: Worry, button: Button, all: List<Button>, note: TextView) {
-        if (wait != null) return
+    private fun choose(picked: Worry, button: Button, all: List<Button>) {
+        if (tried || wait != null) return
         if (worry != picked) {
             worry = picked
             store.worry = picked
-            leaves = Onboarding.leaves(picked)
-            if (!tried) trial = freshTrial()
+            trial = freshTrial()
         }
-        seen.removeAll { it.ordinal > Scene.CHOICE.ordinal }
         mark(button, all)
-        react(button, note, praise(picked.praise), TouchCue.CORRECT)
+        button.pulse(TouchCue.PRESS)
         Sounds.play(host, Sfx.GRADUATE, volume = 0.4f, rate = 0.86f)
         book.notifyDataSetChanged()
-        linger { openResult(Scene.MATCH) }
+        linger { advanceTo(Scene.TRIAL) }
     }
 
-    private fun answer(index: Int, button: Button, all: List<Button>, note: TextView, strip: WatcherStrip) {
+    private fun answer(index: Int, button: Button, all: List<Button>, strip: WatcherStrip) {
         if (tried || wait != null) return
         tried = true
         trial = trial.copy(chosen = index)
@@ -187,11 +181,13 @@ internal class OnboardingScreen(
         all.forEach { it.isEnabled = false }
         mark(button, all, if (right) "○ " else "× ", if (right) look.right else look.miss)
         strip.react(right, true)
-        react(button, note, praise(if (right) Onboarding.RIGHT else Onboarding.MISSED),
-            if (right) TouchCue.CORRECT else TouchCue.STEP)
-        if (right) Sounds.play(host, Sfx.CORRECT_A)
+        button.pulse(if (right) TouchCue.CORRECT else TouchCue.STEP)
+        if (right) {
+            host.bounce(button)
+            Sounds.play(host, Sfx.CORRECT_A)
+        }
         book.notifyDataSetChanged()
-        linger { openResult(Scene.OUTCOME) }
+        linger { advanceTo(Scene.OUTCOME) }
     }
 
     private fun mark(button: Button, all: List<Button>, sign: String = "✓ ", paint: Triple<Int, Int, Int> = look.right) {
@@ -207,17 +203,9 @@ internal class OnboardingScreen(
         }
     }
 
-    private fun react(target: View, note: TextView, line: String, cue: TouchCue) {
-        target.pulse(cue)
-        host.bounce(target)
-        note.text = line
-        note.visibility = View.VISIBLE
-        note.arrive(4f)
-    }
-
     // ---------- ページ ----------
     /** 絵、見出し、補足、操作。どのページも同じ並び。 */
-    private inner class Page(val leaf: Scene, val art: ArtStage, val title: TextView, val note: View?,
+    private inner class Page(val leaf: Scene, val art: ArtStage, val title: TextView, note: View?,
                              extra: View?, action: View?) : LinearLayout(host) {
         init {
             orientation = VERTICAL
@@ -234,46 +222,30 @@ internal class OnboardingScreen(
             val scroll = ScrollView(host).apply {
                 isFillViewport = true
                 addView(HeroPage(host, art, main, null).apply {
-                    minHero = if (strip) 0.14f else 0.3f
-                    maxHero = if (strip) 0.26f else 0.68f
+                    minHero = if (strip) 0.12f else 0.22f
+                    maxHero = when {
+                        strip -> 0.24f
+                        art is GateScene -> 0.32f
+                        else -> 0.58f
+                    }
                 })
             }
             addView(scroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             action?.let {
                 addView(it, wide(8).apply { leftMargin = dp(20); rightMargin = dp(20); bottomMargin = dp(12) })
             }
-            if (leaf in seen) (art as? OnceScene)?.settle()
-        }
-
-        private var held = false
-
-        fun hold() {
-            if (host.motionOff()) return
-            held = true
-            listOfNotNull(title, art, note).forEach { it.alpha = 0f }
         }
 
         fun enter() {
-            val fresh = seen.add(leaf)
-            val lead = if (held) 220L else 0L
-            if (held) listOfNotNull(title, art, note).forEachIndexed { i, v ->
-                v.animate().alpha(1f).setStartDelay(lead + i * 150L).setDuration(200L).start()
-            }
-            held = false
-            if (!fresh) return
-            postDelayed({
-                if (!isAttachedToWindow) return@postDelayed
+            if (!seen.add(leaf)) return
+            post {
+                if (!isAttachedToWindow) return@post
                 when (art) {
-                    is OnceScene -> art.play()
                     is BarkerScene -> art.greet()
                     is GateScene -> art.reveal({}, {})
                 }
-                if (leaf == Scene.START) nudge()
-            }, lead + if (lead > 0) 150L else 0L)
+            }
         }
-
-        /** 次に押す場所を1回だけ知らせる。 */
-        private fun nudge() { findViewWithTag<View>(PRIMARY)?.let(host::bounce) }
     }
 
     private fun wide(top: Int = 0) = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -297,21 +269,10 @@ internal class OnboardingScreen(
         if (Build.VERSION.SDK_INT >= 33) lineBreakWordStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE
     }
 
-    private fun next(text: String = "次へ") = host.primaryButton(text) {
+    private fun next(text: String) = host.primaryButton(text) {
         pages.pulse()
         turnTo(pages.currentItem + 1)
     }.apply { tag = PRIMARY }
-
-    /** 称賛が入る場所。出たときに他の要素が動かないよう、先に空けておく。 */
-    private fun praiseLine() = host.label("", 16f, look.accent, bodyLeading = true).apply {
-        gravity = Gravity.CENTER
-        phrased()
-        // 文字が大きいときは、選択肢を読める広さを優先して場所を空けない。
-        val roomy = resources.configuration.fontScale <= 1.3f
-        if (roomy) minLines = 2
-        visibility = if (roomy) View.INVISIBLE else View.GONE
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-    }
 
     private fun options(labels: List<String>, onPick: (Int, Button, List<Button>) -> Unit): Pair<LinearLayout, List<Button>> {
         val column = LinearLayout(host).apply { orientation = VERTICAL }
@@ -323,88 +284,63 @@ internal class OnboardingScreen(
         return column to all
     }
 
-    private fun build(leaf: Scene): Page {
-        val words = type.words(World.TONIC)
-        val numbers = type.numbers(World.TONIC)
-        val mood = worry ?: Worry.UNSURE
-        fun step(n: Int, s: Step) = Page(leaf, StepScene(host, n, words, numbers, dark),
-            title(s.title, s.spoken), note(s.note), null, next())
-        return when (leaf) {
-            Scene.HOOK -> Page(leaf, BarkerScene(host, form, dark), title(Warden.WELCOME),
-                note("管理人「キミの切符、\n子供料金にしておいたよ。」"), null, next("もう子供じゃない"))
-            Scene.CHOICE -> {
-                val line = praiseLine()
-                val (list, all) = options(Worry.entries.map { it.choice }) { i, b, all -> choose(Worry.entries[i], b, all, line) }
-                worry?.let { mark(all[it.ordinal], all) }
-                all.forEach { it.accessibilityHint("選ぶと次のページへ進みます") }
-                Page(leaf, WatcherStrip(host, World.TONIC, form, dark), title("ヒヤッとしたのは、\nどんなとき？"), null, list, line)
+    private fun build(leaf: Scene): Page = when (leaf) {
+        Scene.HOOK -> Page(leaf, BarkerScene(host, form, dark), title(Warden.WELCOME),
+            note("管理人「キミの切符、\n子供料金にしておいたよ。」"),
+            note("暮らしの常識を5問ずつ。Lv.100で園の外へ。"), next("もう子供じゃない"))
+        Scene.CHOICE -> {
+            val (list, all) = options(Worry.entries.map { it.choice }) { i, b, all -> choose(Worry.entries[i], b, all) }
+            worry?.let { mark(all[it.ordinal], all) }
+            all.forEach {
+                if (tried) it.isEnabled = false else it.accessibilityHint("選んだ場面の1問目へ進みます")
             }
-            Scene.MATCH -> Page(leaf, MatchScene(host, mood.genres.map { GENRE_GLYPHS[Questions.categories.indexOf(it)] }
-                .ifEmpty { listOf("？") }, words, numbers, dark), title(mood.match), note(mood.reason), null, next())
-            Scene.GOAL -> Page(leaf, GoalScene(host, form, numbers, dark), title("1日5問で、\nめざせ大人レベル100"),
-                note("暮らしの常識を、クイズと暗記カードで少しずつ。"), null, next())
-            Scene.SCENE -> Page(leaf, PhraseScene(host, mood.phrase, words, dark), title("使う場面ごと、覚えられる"),
-                note(mood.scene), null, next())
-            Scene.STEADY -> Page(leaf, SteadyScene(host, form, dark), title("間違えても、\nレベルは下がらない"),
-                note("何日か休んでも、そのままです。"), null, next())
-            Scene.STEP1 -> step(1, Step.CHOOSE)
-            Scene.STEP2 -> step(2, Step.READ)
-            Scene.STEP3 -> step(3, Step.RISE)
-            Scene.TRIAL -> trialPage()
-            Scene.OUTCOME -> {
-                val q = trial.question
-                val right = "正解は「${q.choices[q.answerIndex]}」。"
-                val gate = GateScene(host, (if (trial.correct) "1" else "0") + "----", 1)
-                gate.lettering("1問め", 103f, 30f, 184f, 88f, 44f, type.words(World.GATE), hex("#FFF0B0"))
-                    .importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                Page(leaf, gate,
-                    title(if (trial.correct) "最初の1問、正解！" else "これで、もう知っている1問"),
-                    note(if (trial.correct) q.explanation else right + q.explanation), null, next())
+            Page(leaf, WatcherStrip(host, World.TONIC, form, dark), title("ヒヤッとしたのは、\nどんなとき？"),
+                null, list, if (tried) next("1問目を見る") else null)
+        }
+        Scene.TRIAL -> trialPage()
+        Scene.OUTCOME -> {
+            val q = trial.question
+            val gate = GateScene(host, (if (trial.correct) "1" else "0") + "----", 1)
+            gate.lettering("1問め", 103f, 30f, 184f, 88f, 44f, type.words(World.GATE), hex("#FFF0B0"))
+                .importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            val go = host.primaryButton("残り4問を解く") {
+                store.finishOnboarding()
+                host.startFromOnboarding()
+            }.apply { tag = PRIMARY }
+            val explanation = when {
+                trial.legacy -> "更新前の採点記録です。現在の解説はこちらです。\n${q.explanation}"
+                trial.correct -> q.explanation
+                else -> "正解は「${q.answerText}」。\n${q.explanation}"
             }
-            Scene.DAWN -> Page(leaf, DawnScene(host, form), title("Lv.100で、\n夢の遊園地の外へ"),
-                note("管理人「やめろ。空の裂け目を見るな。」"), null, next())
-            Scene.START -> {
-                val line = praiseLine()
-                val foot = LinearLayout(host).apply { orientation = VERTICAL }
-                lateinit var go: Button
-                go = host.primaryButton("残り4問を解く") {
-                    if (wait == null) {
-                        store.finishOnboarding()
-                        react(go, line, praise(Onboarding.READY), TouchCue.REWARD)
-                        Sounds.play(host, Sfx.MILESTONE)
-                        linger { host.startFromOnboarding() }
-                    }
-                }.apply { tag = PRIMARY }
-                foot.addView(line, wide()); foot.addView(go, wide(4))
-                Page(leaf, PunchCardScene(host, words, numbers, dark), title("残り4問で、\n今日のぶんは完了"),
-                    note("1〜2分で終わります。"), null, foot)
-            }
+            Page(leaf, gate, title(if (trial.correct) "最初の1問、正解！" else "これで、もう知っている1問"),
+                note(explanation), note(q.everydayUse).apply { setTextColor(look.text) }, go)
         }
     }
 
     private fun trialPage(): Page {
         val strip = WatcherStrip(host, World.TONIC, form, dark)
-        val line = praiseLine()
         val later = host.quietButton("あとで試す") { cancelWait(); host.leaveOnboarding(later = true) }
         val (list, all) = options(trial.choices) { i, b, all ->
-            later.visibility = View.GONE
-            answer(i, b, all, line, strip)
+            later.visibility = View.INVISIBLE
+            answer(i, b, all, strip)
         }
-        val foot = FrameLayout(host)
         if (tried) {
             all.forEach { it.isEnabled = false }
-            all.getOrNull(trial.chosen)?.let {
+            if (!trial.legacy) all.getOrNull(trial.chosen)?.let {
                 mark(it, all, if (trial.correct) "○ " else "× ", if (trial.correct) look.right else look.miss)
             }
             strip.react(trial.correct, false)
-            foot.addView(next("答え合わせを見る"))
-        } else {
-            foot.addView(line, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-            foot.addView(later, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
-        return Page(Scene.TRIAL, strip, title(trial.question.prompt, "試しに1問"), null, list, foot)
+        val prompt = title(trial.question.prompt, "今日の5問、1問目")
+        val guide = note(if (trial.legacy) "更新前に回答済みです。" else "間違えてもレベルは下がりません。")
+        // Leave the first answer in view on small screens with enlarged text.
+        val guideBelow = resources.configuration.fontScale > 1.3f && !trial.legacy
+        if (guideBelow) {
+            prompt.textSize = 22f
+            list.addView(guide, wide(6))
+        }
+        return Page(Scene.TRIAL, strip, prompt, guide.takeUnless { guideBelow }, list,
+            if (tried) next("答え合わせを見る") else later)
     }
 
     private fun View.accessibilityHint(text: String) {
@@ -421,11 +357,11 @@ internal class OnboardingScreen(
         override fun getCount() = Onboarding.reachable(worry != null, tried)
         override fun isViewFromObject(view: View, item: Any) = view === item
         override fun instantiateItem(container: ViewGroup, position: Int): Any =
-            build(leaves[position]).also { container.addView(it) }
+            build(Scene.entries[position]).also { container.addView(it) }
         override fun destroyItem(container: ViewGroup, position: Int, item: Any) = container.removeView(item as View)
         // 答えで変わるページは作り直す。反応を見せている今のページだけは残す。
         override fun getItemPosition(item: Any): Int =
-            if ((item as Page).leaf == leaves[pages.currentItem]) POSITION_UNCHANGED else POSITION_NONE
+            if ((item as Page).leaf == Scene.entries[pages.currentItem]) POSITION_UNCHANGED else POSITION_NONE
     }
 
     /** 余韻の間に触れたら、待たずに進む。その指の動きは次のページへ渡さない。 */
@@ -437,7 +373,7 @@ internal class OnboardingScreen(
             val now = wait
             if (down && now != null) {
                 swallowing = true
-                // 選んだ直後の二度押しでは、称賛を飛ばさない。
+                // 選んだ直後の二度押しでは、反応を飛ばさない。
                 if (SystemClock.uptimeMillis() - now.from > 250) now.run()
                 return true
             }
