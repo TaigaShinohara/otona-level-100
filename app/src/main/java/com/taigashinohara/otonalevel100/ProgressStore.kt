@@ -21,7 +21,32 @@ class ProgressStore(context: Context) {
     fun recallDay(id: String) = prefs.getLong("recall_$id", 0L)
 
     fun planRecall(id: String, today: Long, independently: Boolean) {
-        prefs.edit { putLong("recall_$id", today + if (independently) 7 else 1) }
+        prefs.edit {
+            putLong("recall_$id", today + if (independently) 7 else 1)
+            putRecallAgain(id, independently)
+        }
+    }
+
+    /** 「思い出す練習」での自己評価。期日の来ていた場面だけを、今日の分として数える。 */
+    internal fun rateRecall(id: String, today: Long, independently: Boolean) {
+        if (recallDay(id) in 1..today) prefs.edit { putPracticed(id, today) }
+        planRecall(id, today, independently)
+    }
+
+    private fun recallAgain(): Set<String> = prefs.getStringSet("recall_again", null).orEmpty()
+
+    private fun SharedPreferences.Editor.putRecallAgain(id: String, independently: Boolean) {
+        putStringSet("recall_again", if (independently) recallAgain() - id else recallAgain() + id)
+    }
+
+    private fun practiced(day: Long): Set<String> =
+        if (prefs.getLong("practiced_day", -1) == day) prefs.getStringSet("practiced_ids", null).orEmpty()
+        else emptySet()
+
+    private fun SharedPreferences.Editor.putPracticed(id: String, day: Long) {
+        val ids = practiced(day) + id
+        putLong("practiced_day", day)
+        putStringSet("practiced_ids", ids)
     }
 
     internal fun ticket(day: Long): Question? =
@@ -43,9 +68,17 @@ class ProgressStore(context: Context) {
         return ticket(day - 1)
     }
 
+    /**
+     * 今日の「思い出す練習」。期日が来た場面がいくつあっても、一日に[RECALLS_PER_DAY]問まで。
+     * 昨日の切符、思い出せなかった場面、期日の古い順に選び、残りは次の日に回す。
+     */
     internal fun scheduled(items: List<Question>, day: Long): List<Question> {
         val pending = dueTicket(day)?.id
-        return items.filter { it.id == pending || recallDay(it.id) in 1..day }
+        val again = recallAgain()
+        val dates = items.associate { it.id to recallDay(it.id) }
+        return items.filter { it.id == pending || dates.getValue(it.id) in 1..day }
+            .sortedWith(compareBy({ it.id != pending }, { it.id !in again }, { dates.getValue(it.id) }))
+            .take(maxOf(0, RECALLS_PER_DAY - practiced(day).size))
     }
 
     internal fun stampedIds(): Set<String> = prefs.getStringSet("ticket_stamps", null).orEmpty().toSet()
@@ -58,6 +91,8 @@ class ProgressStore(context: Context) {
         prefs.edit {
             putLong("ticket_rated", day)
             putLong("recall_$id", day + if (independent) 7 else 1)
+            putRecallAgain(id, independent)
+            putPracticed(id, day)
             if (independent) putStringSet("ticket_stamps", stampedIds() + id)
         }
     }
@@ -116,6 +151,13 @@ class ProgressStore(context: Context) {
     var totalCorrect: Int
         get() = prefs.getInt("total_correct", 0)
         set(v) = prefs.edit().putInt("total_correct", v).apply()
+
+    /** 変装の選択は、選べるようになった最初の結果でだけ出す。同じ結果を開き直したときは残す。 */
+    internal fun offerDisguise(): Boolean {
+        val offered = prefs.getInt("disguise_offered", -1)
+        if (offered == -1) prefs.edit { putInt("disguise_offered", notebookSets) }
+        return offered == -1 || offered == notebookSets
+    }
 
     var sessionsDone: Int
         get() = prefs.getInt("sessions_done", 0)
@@ -341,6 +383,8 @@ class ProgressStore(context: Context) {
     fun hasSession(): Boolean = prefs.getString("s_items", null)?.isNotBlank() == true
 
     companion object {
+        const val RECALLS_PER_DAY = 3
+
         /** Local calendar day (IR2-1). Stored dueDay values from before this
          *  change were UTC days, so they may shift by at most one day, once. */
         fun today(): Long = LocalDay.today()

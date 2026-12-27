@@ -31,6 +31,10 @@ object MustKnow {
 
     val ids: Set<String> = numbers.flatMap { (genre, list) -> list.map { "$genre$it" } }.toSet()
 
+    /** 必修のうち、卒業まで進んだ数。 */
+    fun remembered(states: Map<String, ReviewLogic.State>): Int =
+        ids.count { id -> states[id]?.let(ReviewLogic::isGraduated) == true }
+
     /** 復習がこの数を超えてたまったら、新しい必修を1問減らして復習に回す。 */
     const val BUSY_REVIEWS = 10
 

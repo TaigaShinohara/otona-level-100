@@ -576,6 +576,17 @@ class MainActivity : ComponentActivity() {
         gravity = Gravity.CENTER
     }
 
+    /** レベルは解いた量。大人になった日には、覚えた量も伝える。 */
+    private fun mustKnowCount(first: Boolean): View {
+        val total = MustKnow.ids.size
+        val done = MustKnow.remembered(store.allStates())
+        if (!first) return label("覚えた必修　$done / ${total}問", sizeSmall, look.sub)
+        return column(side = 0).apply {
+            addView(heading(if (done == 0) "必修${total}問は、これから。" else "必修${total}問中　${done}問を覚えた", look.accent))
+            if (done in 1 until total) addView(label("残りは、これからの日課で。", sizeBody, look.text))
+        }
+    }
+
     private val book by lazy { NotebookStore(this) }
 
     private fun notebookButton(target: (() -> String?)? = null, label: String? = null, quiet: Boolean = false): Button {
@@ -759,7 +770,11 @@ class MainActivity : ComponentActivity() {
             if ((doneToday || saved != null && !saved.counted) && store.scheduled(learned, today).isNotEmpty()) {
                 main.addView(practice, matchWrap(4))
                 rest.addView(guide, matchWrap(12))
-            } else rest.addView(pairedActions(practice, guide), matchWrap(12))
+            } else {
+                // 横に並べると件数まで入りきらない。日課の前は名前だけを出す。
+                practice.text = "思い出す練習"
+                rest.addView(pairedActions(practice, guide), matchWrap(12))
+            }
         } else rest.addView(guide, matchWrap(12))
         setPage(HeroPage(this, hero, main, rest).apply {
             minHero = 0.18f
@@ -1930,10 +1945,10 @@ class MainActivity : ComponentActivity() {
             if (onRated != null) ratings.visibility = View.GONE
             val independent = remembered && !usedHint
             if (fromTicket) store.rateTicket(q.id, ProgressStore.today(), independent)
-            else store.planRecall(q.id, ProgressStore.today(), independent)
+            else store.rateRecall(q.id, ProgressStore.today(), independent)
             scheduled.text = when {
                 fromTicket && independent -> "★ 切符にスタンプ！　ひまわり「昨日のこと、覚えてたね」"
-                independent -> "7日後にホームでもう一度"
+                independent -> "7日後から、またホームで"
                 else -> "明日、ホームでもう一度"
             }
             scheduled.visibility = View.VISIBLE
@@ -2141,6 +2156,7 @@ class MainActivity : ComponentActivity() {
         if (summary.isNotEmpty()) main.addView(label(summary.joinToString("　"), sizeSmall, look.sub), matchWrap(6))
         if (escaped) {
             main.addView(verdict(), matchWrap(6))
+            main.addView(mustKnowCount(first = true), matchWrap(8))
             main.addView(voice("出口はあちらでございます。……二度とお越しになりませんように。"), matchWrap(6))
         } else {
             if (leveledUp && title != LevelSystem.titleForLevel(startLevel))
@@ -2148,6 +2164,7 @@ class MainActivity : ComponentActivity() {
             val line = warden.result(sCorrect, attempted, skipped)
             if (line !in sReactions && (attempted == 0 || sCorrect > 0))
                 main.addView(voice(line), matchWrap(6))
+            if (warden == Warden.DEFEATED) main.addView(mustKnowCount(first = false), matchWrap(6))
         }
         val afterGrads = currentGradsSnapshot()
         val rest = column(top = 14, bottom = 20)
@@ -2192,7 +2209,8 @@ class MainActivity : ComponentActivity() {
         val portraitSize = dp(if (largeText) 54 else 68)
         owlRow.addView(owlView, LinearLayout.LayoutParams(portraitSize, portraitSize))
         val owlTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
-        val branchReady = !escaped && OwlGrowth.canBranch(newLevel) && form.path == OwlGrowth.PATH_NONE
+        val branchReady = !escaped && attempted > 0 && OwlGrowth.canBranch(newLevel) &&
+            form.path == OwlGrowth.PATH_NONE && store.offerDisguise()
         if (evolved) {
             owlTexts.addView(heading("管理人が変装した！", look.accent))
             owlTexts.addView(label("${OwlGrowth.stageName(form.stage, form.path)}に着替えた", sizeBody, look.text))
@@ -2215,6 +2233,7 @@ class MainActivity : ComponentActivity() {
         if (branchReady) {
             main.addView(heading("管理人の変装を指定する"), matchWrap(8))
             main.addView(evolutionOptions(form) { showResult() }, matchWrap(6))
+            main.addView(label("「園の案内」でいつでも選べます。", sizeSmall, look.sub), matchWrap(6))
         }
         if (!gentle) recap.firstOrNull()?.let { main.addView(takeaway(it, allMissed = false), matchWrap(10)) }
         if (sMode == 0 && attempted > 0 && !escaped) {
@@ -2259,7 +2278,7 @@ class MainActivity : ComponentActivity() {
         val finish = when {
             escaped -> primaryButton("大人としてホームへ") { showScreen(0) }
             previous && store.lastDailyDay != today -> primaryButton("今日の5問をはじめる") { requestSession(0) }
-            branchReady && attempted > 0 -> secondaryButton("あとで選ぶ") { showScreen(0) }
+            branchReady -> secondaryButton("あとで選ぶ") { showScreen(0) }
             attempted == 0 -> primaryButton("もう一度挑戦する") {
                 startSession(sMode, sItems.firstOrNull()?.q?.category, sItems.size)
             }

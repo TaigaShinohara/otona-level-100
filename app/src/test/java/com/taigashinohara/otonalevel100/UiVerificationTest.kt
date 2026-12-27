@@ -662,6 +662,100 @@ class UiVerificationTest {
         assertEquals(null, findButton(a, "思い出す練習　今日の予定 2問"))
     }
 
+    /** 文字が枠の下で切れているボタン。 */
+    private fun clippedButtons(activity: MainActivity): List<String> =
+        allViews(activity.window.decorView).filterIsInstance<Button>()
+            .filter { it.isShown && it.layout != null &&
+                it.layout.height > it.height - it.compoundPaddingTop - it.compoundPaddingBottom }
+            .map { it.text.toString() }
+
+    @Test fun homeNamesThePracticeWithoutClippingBeforeTheDailySet() {
+        val a = launch()
+        val store = ProgressStore(a)
+        val day = ProgressStore.today()
+        store.saveState("keigo2", ReviewLogic.State(1, day + 2, 1))
+        store.planRecall("keigo2", day - 1, false)
+        click(a, "復習")
+        click(a, "ホーム")
+        assertNotNull(findButton(a, "思い出す練習"))
+        assertEquals(emptyList<String>(), clippedButtons(a))
+        capture(a, "home-practice")
+    }
+
+    @Test fun practiceStopsAtThreeScenesADayAndCarriesTheRestOver() {
+        val a = launch()
+        val store = ProgressStore(a)
+        val day = ProgressStore.today()
+        val items = Questions.pool.take(8)
+        items.forEach { store.planRecall(it.id, day - 9, true) }
+        // 前日に思い出せなかった場面は、古い予定より先に出す。
+        store.planRecall(items.last().id, day - 1, false)
+        val first = store.scheduled(items, day)
+        assertEquals(ProgressStore.RECALLS_PER_DAY, first.size)
+        assertEquals(items.last(), first.first())
+        first.forEachIndexed { i, q ->
+            store.rateRecall(q.id, day, true)
+            assertEquals(ProgressStore.RECALLS_PER_DAY - i - 1, store.scheduled(items, day).size)
+        }
+        // 予定外の自主練は、今日の分を減らさない。翌日は残りから3問。
+        store.rateRecall(first.first().id, day + 1, true)
+        val next = store.scheduled(items, day + 1)
+        assertEquals(ProgressStore.RECALLS_PER_DAY, next.size)
+        assertTrue(next.none { it in first })
+    }
+
+    @Test fun ticketCountsTowardTheDaysPractice() {
+        val a = launch()
+        val store = ProgressStore(a)
+        val day = ProgressStore.today()
+        val items = Questions.pool.take(6)
+        items.forEach { store.planRecall(it.id, day - 9, true) }
+        a.getSharedPreferences("otona_progress", 0).edit()
+            .putLong("ticket_day", day - 1).putString("ticket_id", items.last().id).apply()
+        assertEquals(items.last(), store.scheduled(items, day).first())
+        store.rateTicket(items.last().id, day, true)
+        assertEquals(2, store.scheduled(items, day).size)
+    }
+
+    @Test fun disguiseIsOfferedOnOneResultAndStaysInTheGuide() {
+        val a = launchWithQuestion("keigo2", xp = LevelSystem.cumulativeXp(30))
+        val q = Questions.byId("keigo2")!!
+        click(a, q.answerText)
+        click(a, "結果を見る")
+        assertNoCollapse(a, "管理人の変装を指定する", "「園の案内」でいつでも選べます。")
+        capture(a, "disguise-offer")
+        a.finish()
+        val reopened = launch()
+        click(reopened, "ホーム")
+        click(reopened, "園の案内")
+        assertTrue(allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+            .any { it is Button && it.text == "管理人の変装" })
+        reopened.finish()
+        val next = launchWithQuestion("econ4", xp = LevelSystem.cumulativeXp(31))
+        click(next, Questions.byId("econ4")!!.answerText)
+        click(next, "結果を見る")
+        assertFalse(texts(next).contains("管理人の変装を指定する"))
+        assertNotNull(findButton(next, "ホームへ戻る"))
+    }
+
+    @Test fun reachingLevelHundredShowsHowManyMustKnowQuestionsWereLearned() {
+        val a = launchWithQuestion("keigo2", xp = LevelSystem.totalXpToMax() - 1, startLevel = 99)
+        val store = ProgressStore(a)
+        MustKnow.ids.filter { it != "keigo2" }.take(40)
+            .forEach { store.saveState(it, ReviewLogic.State(3, ProgressStore.today() + 9, 3)) }
+        store.saveState("manner8", ReviewLogic.State(3, ProgressStore.today() + 9, 3))
+        click(a, Questions.byId("keigo2")!!.answerText)
+        click(a, "結果を見る")
+        assertNoCollapse(a, "必修100問中　40問を覚えた", "残りは、これからの日課で。")
+        capture(a, "adult-learned")
+        a.finish()
+        val b = launchWithQuestion("econ4", xp = LevelSystem.totalXpToMax(), startLevel = 100)
+        click(b, Questions.byId("econ4")!!.answerText)
+        click(b, "結果を見る")
+        assertNoCollapse(b, "覚えた必修　40 / 100問")
+        capture(b, "adult-later-result")
+    }
+
     private fun launch(): MainActivity {
         Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver,
             Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
