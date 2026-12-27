@@ -1,6 +1,17 @@
 package com.taigashinohara.otonalevel100
 
-data class QuestionReference(val title: String, val url: String?, val isSource: Boolean)
+import java.time.LocalDate
+
+data class QuestionReference(
+    val title: String,
+    val url: String?,
+    val isSource: Boolean,
+    val reviewedOn: LocalDate?,
+    val priorityReview: Boolean,
+) {
+    val reviewDueOn: LocalDate? get() = reviewedOn?.plusMonths(if (priorityReview) 6L else 12L)
+    fun needsReview(on: LocalDate): Boolean = reviewDueOn?.let { on >= it } ?: true
+}
 
 object QuestionSources {
     /** Documents checked against a question, or named explicitly in its original source field. */
@@ -217,9 +228,108 @@ object QuestionSources {
         "外務省" to "https://www.mofa.go.jp/mofaj/toko/passport/",
     )
 
+    // Dates record comparison of the scored answer with a specific passage.
+    private data class Review(val title: String, val url: String, val date: LocalDate)
+
+    private val reviews = buildMap<String, Review> {
+        val date = LocalDate.of(2026, 12, 27)
+        fun record(title: String, url: String, vararg ids: String) {
+            for (id in ids) check(put(id, Review(title, url, date)) == null) { id }
+        }
+        fun traffic(page: Int, vararg ids: String) = record(
+            "警察庁「交通の方法に関する教則」p.$page",
+            "https://www.npa.go.jp/bureau/traffic/20261106kyousoku.pdf#page=$page", *ids
+        )
+        traffic(45, "sign33")
+        traffic(46, "sign58")
+        traffic(54, "sign30")
+        traffic(57, "sign31", "sign53")
+        traffic(58, "sign27", "sign28", "sign29")
+        traffic(59, "sign26")
+        traffic(72, "sign35", "sign56")
+        traffic(75, "sign34")
+        traffic(77, "sign59")
+        traffic(97, "sign49")
+        traffic(98, "sign48")
+        traffic(100, "sign41")
+        traffic(102, "sign42")
+        traffic(103, "sign7", "sign22")
+        traffic(109, "sign21")
+        traffic(112, "sign50")
+        traffic(114, "sign24", "sign25")
+        traffic(124, "sign4")
+        traffic(126, "sign47")
+        traffic(127, "sign46")
+        traffic(128, "sign45", "sign52")
+
+        fun law(id: String, title: String, code: String, article: String) = record(
+            "$title 第${article.replace("_", "条の")}${if ('_' in article) "" else "条"}",
+            "https://laws.e-gov.go.jp/law/$code#Mp-At_$article", id
+        )
+        law("sign14", "道路交通法施行令", "335CO0000000270", "33_7")
+        law("society3", "日本国憲法", "321CONSTITUTION", "45")
+        law("society14", "公職選挙法", "325AC1000000100", "9")
+        law("society15", "公職選挙法", "325AC1000000100", "10")
+        law("society22", "高齢者の医療の確保に関する法律", "357AC0000000080", "50")
+        law("society25", "介護保険法", "409AC0000000123", "9")
+        law("society28", "育児・介護休業法", "403AC0000000076", "5")
+        law("society41", "国民健康保険法", "333AC0000000192", "76")
+        law("society46", "地方税法", "325AC0000000226", "359")
+        law("society47", "地方税法", "325AC0000000226", "155")
+        law("society52", "労働基準法", "322AC0000000049", "37")
+        law("society54", "労働基準法", "322AC0000000049", "65")
+        law("society55", "国民健康保険法", "333AC0000000192", "58")
+        law("society56", "児童手当法", "346AC0000000073", "7")
+        law("society57", "介護保険法", "409AC0000000123", "41")
+        law("law12", "民法", "129AC0000000089", "968")
+        law("digital10", "著作権法", "345AC0000000048", "63")
+        record("日本年金機構「老齢年金」",
+            "https://www.nenkin.go.jp/service/jukyu/seido/roureinenkin/jukyu-yoken/20150401-01.html", "society2")
+        record("国税庁「ふるさと納税」",
+            "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1155.htm", "society6")
+        record("日本年金機構「国民年金に加入するための手続き」",
+            "https://www.nenkin.go.jp/service/kokunen/kanyu/20140710-04.html", "society21")
+        record("国税庁「消費税および地方消費税の税率」",
+            "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shohi/6303.htm", "society39")
+        record("厚生労働省「生活保護制度」",
+            "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/hukushi_kaigo/seikatsuhogo/seikatuhogo/index.html", "society58")
+        record("厚生労働省「子ども医療電話相談事業」",
+            "https://www.mhlw.go.jp/topics/2006/10/tp1010-3.html", "health4")
+        record("気象庁「気温、湿度」",
+            "https://www.jma.go.jp/jma/kishou/know/yougo_hp/kion.html", "sci2", "sci3", "sci4", "sci18")
+        record("気象庁「台風の大きさと強さ」",
+            "https://www.jma.go.jp/jma/kishou/know/typhoon/1-3.html", "sci8")
+        record("気象庁「雨の強さと降り方」",
+            "https://www.jma.go.jp/jma/kishou/know/yougo_hp/amehyo.html", "sci16")
+        record("気象庁「時に関する用語」",
+            "https://www.jma.go.jp/jma/kishou/know/yougo_hp/toki.html", "sci20")
+        record("消費者庁「洗濯表示」",
+            "https://www.caa.go.jp/policies/policy/representation/household_goods/guide/wash_02.html", "life1", "life6", "life14")
+        record("総務省統計局「消費者物価指数」",
+            "https://www.stat.go.jp/data/cpi/", "econ8")
+        record("金融庁「NISAを知る」",
+            "https://www.fsa.go.jp/policy/nisa2/know/index.html", "econ13")
+        record("金融庁「資産形成の基本」",
+            "https://www.fsa.go.jp/policy/nisa2/knowledge/basic/index.html", "econ20")
+    }
+
+    internal val reviewedIds: Set<String> get() = reviews.keys
+
+    private val priorityCategories = setOf(
+        "社会・お金", "契約・法律", "標識・交通", "健康・医療", "防災・安全",
+        "経済・ニュース", "デジタル・ネット", "生活の科学・天気", "食べ物・グルメ",
+        "仕事・ビジネス", "暮らし・家事", "地理・旅",
+    )
+
     fun referenceFor(question: Question): QuestionReference {
-        val document = direct[question.id] ?: namedDocuments[question.source]
-        if (document != null) return QuestionReference(question.source, document, isSource = true)
-        return QuestionReference(question.source, referenceSites[question.source], isSource = false)
+        val review = reviews[question.id]
+        val document = review?.url ?: direct[question.id] ?: namedDocuments[question.source]
+        return QuestionReference(
+            title = review?.title ?: question.source,
+            url = document ?: referenceSites[question.source],
+            isSource = document != null,
+            reviewedOn = review?.date,
+            priorityReview = question.category in priorityCategories || question.id == "num13",
+        )
     }
 }

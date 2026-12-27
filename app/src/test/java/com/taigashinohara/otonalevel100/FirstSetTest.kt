@@ -32,10 +32,17 @@ class FirstSetTest {
     }
 
     @Test
+    fun 必修にはすべて別の場面で使う応用がある() {
+        assertEquals(emptySet<String>(), MustKnow.ids - turns.keys)
+        val prompts = MustKnow.ids.map { turns.getValue(it).prompt }
+        assertEquals(prompts.size, prompts.distinct().size)
+    }
+
+    @Test
     fun 応用の元問とヒントと答えは揃っている() {
         for ((id, scene) in turns) {
             val q = requireNotNull(Questions.byId(id))
-            assertTrue(scene.prompt != q.scene)
+            assertTrue(id, scene.prompt != q.scene && scene.prompt != q.prompt)
             assertTrue(listOf(scene.prompt, scene.hint, scene.answer).all { it.isNotBlank() })
         }
     }

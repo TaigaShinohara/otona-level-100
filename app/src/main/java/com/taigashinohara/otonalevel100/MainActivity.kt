@@ -424,6 +424,7 @@ class MainActivity : ComponentActivity() {
         !sAnswered && largeText -> "とばす（誤答なし）"
         !sAnswered -> "とばす\n間違えたことにはなりません"
         sIndex + 1 < sItems.size -> "次へ"
+        sMode == 0 && sLastAnswerDay == ProgressStore.today() && store.dueTicket(ProgressStore.today()) != null -> "昨日の切符を開く"
         else -> "結果を見る"
     }
 
@@ -646,7 +647,7 @@ class MainActivity : ComponentActivity() {
             else -> warden.home
         }))
         if (store.lastDailyDay == today - 1 && !firstVisit) {
-            main.addView(label(ParkLetters.opening(today), sizeBody, look.text, bodyLeading = true), matchWrap(6))
+            main.addView(label(store.opening(today), sizeBody, look.text, bodyLeading = true), matchWrap(6))
         }
         val states = store.allStates()
         if (store.deferredTrialId != null && saved == null)
@@ -728,29 +729,34 @@ class MainActivity : ComponentActivity() {
             }
         }
         val learned = Questions.pool.filter { it.id in states }
-        val dueCount = reviewQueue(today, states).questions.size
+        val reviews = reviewQueue(today, states)
+        val courseTicket = store.dueTicket(today)
         if (learned.isNotEmpty()) {
             val daily = when {
                 saved != null && !saved.counted && saved.mode == 0 && saved.answered && saved.index == saved.items.lastIndex -> "日課　最後の解説"
                 saved != null && !saved.counted && saved.mode == 0 -> "日課　残り${saved.items.size - saved.index - if (saved.answered) 1 else 0}問"
-                doneToday -> "日課　完了"
-                else -> "日課　3問か5問"
+                doneToday -> "今日の日課は完了。ここからは自由時間。"
+                else -> {
+                    val count = dailySet(today, states, reviews, 5).count { it in reviews.questions }
+                    val included = if (count > 0) "（復習${count}問を含む）" else ""
+                    val finale = if (courseTicket == null) "" else "＋ 昨日の切符1枚"
+                    "今日のコース　5問$included$finale"
+                }
             }
-            main.addView(label("$daily　・　復習 ${dueCount}問", sizeSmall, look.sub))
+            main.addView(label(daily, sizeSmall, look.sub))
         }
         if (saved != null && !saved.counted && saved.index < saved.items.size)
             main.addView(soundToggle(), matchWrap(4))
         if (learned.isNotEmpty()) {
             fun practiceTitle(): String {
                 val now = ProgressStore.today()
-                val count = learned.count { store.recallDay(it.id) in 1..now }
+                val count = store.scheduled(learned, now).size
                 return if (count > 0) "思い出す練習　今日の予定 ${count}問" else "思い出す練習"
             }
-            lateinit var practice: Button
-            practice = quietButton(practiceTitle()) {
-                showRecall(learned, ProgressStore.today()) { practice.text = practiceTitle() }
+            val practice = quietButton(practiceTitle()) {
+                showRecall(learned, ProgressStore.today()) { showHome() }
             }
-            if (learned.any { store.recallDay(it.id) in 1..today }) {
+            if ((doneToday || saved != null && !saved.counted) && store.scheduled(learned, today).isNotEmpty()) {
                 main.addView(practice, matchWrap(4))
                 rest.addView(guide, matchWrap(12))
             } else rest.addView(pairedActions(practice, guide), matchWrap(12))
@@ -793,7 +799,7 @@ class MainActivity : ComponentActivity() {
             val tally = label(usedCountLabel(store.usedIds().size), sizeSmall, look.sub)
             addView(tally)
             val ordered = store.recallOrder(learned, today)
-            val scheduled = ordered.filter { store.recallDay(it.id) in 1..today }
+            val scheduled = store.scheduled(ordered, today)
             val deck = column(side = 0)
             addView(deck, matchWrap(8))
             fun extra() {
@@ -814,6 +820,8 @@ class MainActivity : ComponentActivity() {
                     val last = index == scheduled.lastIndex
                     val next = secondaryButton("次の場面へ") { present(index + 1) }
                     next.visibility = View.GONE
+                    if (scheduled[index].id == store.dueTicket(today)?.id)
+                        cards.addView(label("昨日の切符", sizeSmall, look.accent))
                     val card = applicationCards(listOf(scheduled[index]), tally) {
                         if (last) {
                             status.text = "今日の予定 ${scheduled.size}問、完了！"
@@ -1806,6 +1814,14 @@ class MainActivity : ComponentActivity() {
                         Toast.makeText(this@MainActivity, "ブラウザが見つかりません", Toast.LENGTH_SHORT).show()
                     }
                 }, matchWrap(16))
+                val reviewNote = when {
+                    reference.reviewedOn != null -> "正答の照合日　${reference.reviewedOn}　次の点検目安　${reference.reviewDueOn}"
+                    reference.priorityReview -> "正答の照合日は未記録です。利用前に最新の資料も確かめてください。"
+                    else -> null
+                }
+                if (reviewNote != null) addView(label(reviewNote, sizeSmall, look.sub, bodyLeading = true), matchWrap(6))
+                if (reference.reviewedOn != null && reference.needsReview(LocalDate.now()))
+                    addView(label("点検時期を迎えています。最新の資料をご確認ください。", sizeSmall, look.sub))
                 if (reference.url != null && !reference.isSource) addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
                 if (store.notebookFound) addView(pairedActions(notebookButton({
                     book.genreTip(q.category, currentLevel())
@@ -1880,10 +1896,12 @@ class MainActivity : ComponentActivity() {
         val day = store.recallDay(q.id)
         val due = if (day in 1..ProgressStore.today()) "もう一度　" else ""
         panel.addView(label("$due${q.category}　$position", sizeSmall, look.sub))
-        if (q.figure.isNotEmpty()) {
+        val turn = if (onRated != null) turns[q.id] else null
+        val ticketDay = ProgressStore.today()
+        val fromTicket = onRated != null && store.dueTicket(ticketDay)?.id == q.id
+        if (q.figure.isNotEmpty() && turn == null) {
             panel.addView(SignView(this, q.figure), LinearLayout.LayoutParams(dp(80), dp(80)))
         }
-        val turn = if (onRated != null) turns[q.id] else null
         if (turn != null) panel.addView(label("場面を変えて", sizeSmall, look.accent))
         val prompt = label(turn?.prompt ?: q.scene, sizeBody, look.text, bodyLeading = true)
         prompt.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -1903,17 +1921,28 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        var usedHint = false
+        var usedHint = fromTicket && store.ticketHinted(ticketDay)
+        lateinit var ratings: View
+        var rated = false
         fun rate(remembered: Boolean) {
+            if (rated && onRated != null) return
+            rated = true
+            if (onRated != null) ratings.visibility = View.GONE
             val independent = remembered && !usedHint
-            store.planRecall(q.id, ProgressStore.today(), independent)
-            scheduled.text = if (independent) "7日後にホームでもう一度" else "明日、ホームでもう一度"
+            if (fromTicket) store.rateTicket(q.id, ProgressStore.today(), independent)
+            else store.planRecall(q.id, ProgressStore.today(), independent)
+            scheduled.text = when {
+                fromTicket && independent -> "★ 切符にスタンプ！　ひまわり「昨日のこと、覚えてたね」"
+                independent -> "7日後にホームでもう一度"
+                else -> "明日、ホームでもう一度"
+            }
             scheduled.visibility = View.VISIBLE
             onRated?.invoke()
             scheduled.revealInScroll()
         }
-        answer.addView(pairedActions(secondaryButton("言えた") { rate(true) },
-            secondaryButton("まだだった") { rate(false) }), matchWrap(8))
+        ratings = pairedActions(secondaryButton("言えた") { rate(true) },
+            secondaryButton("まだだった") { rate(false) })
+        answer.addView(ratings, matchWrap(8))
         answer.addView(scheduled)
         answer.addView(quietButton("元の問題と比べる") {
             notice("元の問題", q.prompt) { close ->
@@ -1927,6 +1956,7 @@ class MainActivity : ComponentActivity() {
         })
         val help = quietButton("ヒント") {
             usedHint = true
+            if (fromTicket) store.markHint(ticketDay)
             hint.visibility = View.VISIBLE
             hint.revealInScroll()
         }
@@ -2027,7 +2057,26 @@ class MainActivity : ComponentActivity() {
             addView(label(q.everydayUse, sizeSmall, Park.TEAL, bodyLeading = true), matchWrap(2))
     }
 
-    private fun showResult() {
+    private fun showResult(ticketOffered: Boolean = false) {
+        // 採点を終えたあとで応用を開く。本問の答えを先に見せない。
+        if (!ticketOffered && !sCounted && sMode == 0 && sLastAnswerDay == ProgressStore.today()) {
+            store.dueTicket(ProgressStore.today())?.let { q ->
+                onNewDay = {}
+                notice("昨日の切符　${q.category}", "ひまわり「昨日の切符、まだ持ってる？」",
+                    onDismiss = { if (!isFinishing && !isDestroyed) showResult(ticketOffered = true) }) { close ->
+                    val finish = primaryButton("結果を見る") { close() }
+                    finish.visibility = View.GONE
+                    val later = quietButton("あとで練習する") { close() }
+                    addView(applicationCards(listOf(q)) {
+                        finish.visibility = View.VISIBLE
+                        later.visibility = View.GONE
+                    })
+                    addView(finish, matchWrap(8))
+                    addView(later)
+                }
+                return
+            }
+        }
         showingResult = true
         backToHome.isEnabled = true
         val justFinished = !sCounted
@@ -2168,8 +2217,13 @@ class MainActivity : ComponentActivity() {
             main.addView(evolutionOptions(form) { showResult() }, matchWrap(6))
         }
         if (!gentle) recap.firstOrNull()?.let { main.addView(takeaway(it, allMissed = false), matchWrap(10)) }
-        if (sMode == 0 && attempted > 0 && !previous && !escaped) {
-            main.addView(label(ParkLetters.preview(today), sizeBody, look.text, bodyLeading = true), matchWrap(8))
+        if (sMode == 0 && attempted > 0 && !escaped) {
+            val note = when {
+                !previous -> store.preview(today)
+                answerDay == today - 1 && store.ticket(answerDay) != null -> store.opening(today)
+                else -> null
+            }
+            if (note != null) main.addView(label(note, sizeBody, look.text, bodyLeading = true), matchWrap(8))
         }
         // 結果には卒業だけを出し、ジャンルごとの点数は内訳にまとめる。
         val scores = Questions.categories.mapIndexedNotNull { idx, cat ->
@@ -2212,7 +2266,7 @@ class MainActivity : ComponentActivity() {
             else -> primaryButton("ホームへ戻る") { showScreen(0) }
         }
         setPage(page, hero, finish)
-        onNewDay = ::showResult
+        onNewDay = { showResult() }
 
         val endProgress = LevelSystem.progressInLevel(store.xp, newLevel)
         if (!justFinished) {
@@ -2295,7 +2349,7 @@ class MainActivity : ComponentActivity() {
         val hero = FortuneScene(this, owlForm(level))
         val glass = hex("#F4FFE0")
         val learned = Questions.pool.filter { it.id in states }
-        val planned = learned.count { store.recallDay(it.id) in 1..today }
+        val planned = store.scheduled(learned, today).size
         hero.lettering(if (planned > 0) "問題の復習" else "今日の復習", 115f, 288f, 160f, 20f, 16f, type.words(World.FORTUNE), glass)
         if (due.isEmpty()) {
             hero.lettering("なし", 145f, 312f, 100f, 54f, 30f, type.words(World.FORTUNE), glass)

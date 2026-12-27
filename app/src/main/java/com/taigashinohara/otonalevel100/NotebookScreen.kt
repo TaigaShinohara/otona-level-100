@@ -91,7 +91,16 @@ internal class NotebookScreen(
         if (learned.isNotEmpty()) {
             add(row("学んだ問題を貼る") { picker(learned) })
             val used = progress.usedIds()
-            if (used.isNotEmpty()) add(row("暮らしで使えた記録") { picker(used) })
+            val stamps = progress.stampedIds()
+            val graduated = progress.allStates().filterValues(ReviewLogic::isGraduated).keys
+            add(text("できるようになったこと", 20, hex(Writer.H.ink)))
+            if (used.isEmpty() && stamps.isEmpty() && graduated.isEmpty()) {
+                add(text("暮らしで試せたら、思い出す練習で「実生活で使えたと記録」を押そう。", 15))
+            }
+            listOf("暮らしで使えた" to used, "切符のスタンプ" to stamps, "卒業した問題" to graduated)
+                .filter { it.second.isNotEmpty() }.forEach { (name, ids) ->
+                    add(row("$name　${ids.size}件") { achievements(name, ids) })
+                }
         }
         for (draft in listOf(true, false)) {
             val entries = journal.entries(draft)
@@ -103,6 +112,28 @@ internal class NotebookScreen(
                 })
             }
         }
+    }
+
+    /** 閲覧だけで下書きは作らない。自己申告・応用・卒業の区別を保つ。 */
+    private fun achievements(name: String, ids: Set<String>, category: String? = null) {
+        start(category ?: name) { if (category == null) journalIndex() else achievements(name, ids) }
+        val groups = ids.mapNotNull(Questions::byId).groupBy { it.category }
+        if (category == null) {
+            groups.toSortedMap().forEach { (genre, items) ->
+                add(row("$genre　${items.size}件") { achievements(name, ids, genre) })
+            }
+        } else {
+            add(text(name, 15, hex(Writer.H.ink)))
+            groups[category].orEmpty().sortedBy { it.id }.forEach { q ->
+                val turn = if (name == "切符のスタンプ") turns[q.id] else null
+                if (turn == null && q.figure.isNotEmpty()) add(SignView(context, q.figure), dp(90))
+                add(text(turn?.prompt ?: q.scene, 16))
+                add(text("✓ " + (turn?.answer ?: q.applicationAnswer), 18, hex(Writer.M.ink)))
+                if (turn == null) add(text(q.everydayUse, 15))
+                add(plain("元の問題に書き込む") { attach(q) })
+            }
+        }
+        add(plain("自分のページへ") { journalIndex() })
     }
 
     private fun picker(ids: Set<String>, genre: String? = null) {

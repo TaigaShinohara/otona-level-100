@@ -24,15 +24,55 @@ class ProgressStore(context: Context) {
         prefs.edit { putLong("recall_$id", today + if (independently) 7 else 1) }
     }
 
+    internal fun ticket(day: Long): Question? =
+        if (prefs.getLong("ticket_day", -1) == day)
+            prefs.getString("ticket_id", null)?.let(Questions::byId)
+        else null
+
+    internal fun preview(day: Long) = if (ticket(day) == null) ParkLetters.preview(day)
+        else prefs.getString("ticket_preview", null) ?: ParkLetters.preview(day)
+
+    internal fun opening(day: Long) = if (ticket(day - 1) == null) ParkLetters.opening(day)
+        else prefs.getString("ticket_opening", null) ?: ParkLetters.opening(day)
+
+    // 今日の切符を受け取ったあとも、保留した昨日の一枚は日付が変わるまで有効。
+    internal fun dueTicket(day: Long): Question? {
+        if (prefs.getLong("ticket_rated", -1) == day) return null
+        if (prefs.getLong("deferred_day", -1) == day)
+            return prefs.getString("deferred_ticket", null)?.let(Questions::byId)
+        return ticket(day - 1)
+    }
+
+    internal fun scheduled(items: List<Question>, day: Long): List<Question> {
+        val pending = dueTicket(day)?.id
+        return items.filter { it.id == pending || recallDay(it.id) in 1..day }
+    }
+
+    internal fun stampedIds(): Set<String> = prefs.getStringSet("ticket_stamps", null).orEmpty().toSet()
+
+    internal fun ticketHinted(day: Long) = prefs.getLong("ticket_hint", -1) == day
+
+    internal fun markHint(day: Long) = prefs.edit { putLong("ticket_hint", day) }
+
+    internal fun rateTicket(id: String, day: Long, independent: Boolean) {
+        prefs.edit {
+            putLong("ticket_rated", day)
+            putLong("recall_$id", day + if (independent) 7 else 1)
+            if (independent) putStringSet("ticket_stamps", stampedIds() + id)
+        }
+    }
+
     fun recallOrder(items: List<Question>, today: Long): List<Question> {
         if (items.isEmpty()) return emptyList()
         val start = Math.floorMod(today, items.size.toLong()).toInt()
         val rotated = items.drop(start) + items.take(start)
         // Read each date only once. Equal dates keep the daily rotation.
         val dates = rotated.associate { it.id to recallDay(it.id) }
+        val first = dueTicket(today)?.id
         return rotated.sortedBy { q ->
             val due = dates.getValue(q.id)
             when {
+                q.id == first -> Long.MIN_VALUE
                 due == 0L -> today
                 due <= today -> due - 1
                 else -> due
@@ -213,14 +253,24 @@ class ProgressStore(context: Context) {
                         // Closing an explanation, skipping and reopening are not answers.
                         s.lastAnswerDay?.let { day ->
                             editor.putLong("last_daily_day", day)
-                            // 一日一枚まで。積み残しや、すでに決めた練習日を上書きしない。
-                            if (lastDailyDay != day && day == today() &&
-                                turns.keys.none { recallDay(it) in 1..(day + 1) }) {
-                                val id = s.items.withIndex().firstOrNull { (i, item) ->
-                                    s.results.getOrNull(i) in listOf('0', '1') &&
-                                        item.qid in turns && recallDay(item.qid) == 0L
-                                }?.value?.qid
-                                if (id != null) editor.putLong("recall_$id", day + 1)
+                            // 初回の日課で渡した切符を固定。おかわりで差し替えない。
+                            if (lastDailyDay != day && day == today()) {
+                                val answered = s.items.mapIndexedNotNull { i, item ->
+                                    Questions.byId(item.qid)?.let { it to (s.results.getOrNull(i) ?: '-') }
+                                }
+                                val ticket = learningRecap(answered.map { it.first },
+                                    answered.map { it.second }.toCharArray()).firstOrNull()
+                                if (ticket != null) {
+                                    dueTicket(day)?.let { previous ->
+                                        editor.putLong("deferred_day", day).putString("deferred_ticket", previous.id)
+                                    }
+                                    editor.putLong("ticket_day", day).putString("ticket_id", ticket.id)
+                                    val due = recallDay(ticket.id)
+                                    if (due == 0L) editor.putLong("recall_${ticket.id}", day + 1)
+                                    val story = ParkPost.write(day, ticket, s.results, LevelSystem.levelForXp(xp, levelFloor),
+                                        sessionsDone, stampedIds().size, usedIds().size)
+                                    editor.putString("ticket_preview", story.first).putString("ticket_opening", story.second)
+                                }
                             }
                         }
                     }

@@ -432,6 +432,44 @@ class LocalDayTest {
 }
 
 class QuestionsTest {
+    @Test fun sourceReviewReport() {
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Tokyo"))
+        val report = java.io.File("build/reports/source-review.tsv")
+        requireNotNull(report.parentFile).mkdirs()
+        val rows = Questions.pool.map { it to QuestionSources.referenceFor(it) }
+        assertEquals(QuestionSources.reviewedIds, rows.filter { it.second.reviewedOn != null }.map { it.first.id }.toSet())
+        report.bufferedWriter().use { out ->
+            out.appendLine("集計日\t優先度\tID\t区分\t正答照合日\t再確認日\t状態\t資料名\tURL\t設問\t正答")
+            for ((q, ref) in rows.sortedByDescending { it.second.priorityReview }) {
+                val type = when {
+                    ref.isSource -> "出典"
+                    ref.url != null -> "関連資料"
+                    else -> "リンクなし"
+                }
+                val state = when {
+                    ref.reviewedOn == null -> "照合日なし"
+                    ref.needsReview(today) -> "再確認"
+                    else -> "期限内"
+                }
+                val fields = listOf(today, if (ref.priorityReview) "優先" else "通常", q.id, type,
+                    ref.reviewedOn, ref.reviewDueOn, state, ref.title, ref.url, q.prompt, q.answerText)
+                out.appendLine(fields.joinToString("\t") { it?.toString().orEmpty().replace('\t', ' ').replace('\n', ' ') })
+                if (ref.reviewedOn != null) assertTrue(q.id, ref.isSource && requireNotNull(ref.reviewedOn) <= today)
+            }
+        }
+    }
+
+    @Test fun sourceReviewIncludesUndatedReferencesAndDeadlineItself() {
+        fun ref(id: String) = QuestionSources.referenceFor(requireNotNull(Questions.byId(id)))
+        val source = ref("society39")
+        val due = requireNotNull(source.reviewedOn).plusMonths(6)
+        assertFalse(source.needsReview(due.minusDays(1)))
+        assertTrue(source.needsReview(due))
+        assertTrue(ref("manner11").needsReview(due))
+        assertTrue(ref("sign26").url.orEmpty().endsWith("#page=59"))
+        assertTrue(ref("society47").url.orEmpty().endsWith("#Mp-At_155"))
+    }
+
     @Test fun recapPrioritizesMistakesAndNeverTeachesSkippedItemsAsCompleted() {
         val set = Questions.pool.take(5)
         assertEquals(listOf(set[1], set[3], set[4], set[0]), learningRecap(set, "10-00".toCharArray()))
