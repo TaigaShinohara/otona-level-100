@@ -100,7 +100,7 @@ object QuestionSources {
         "oseibo1" to "https://business.mistore.jp/magazine/article/4566",
         "oseibo2" to "https://www.mistore.jp/miguide/manner/season/index02.html",
         "health1" to "https://www.mhlw.go.jp/content/12002000/001700435.pdf",
-        "health2" to "https://www.mhlw.go.jp/content/11121000/001392834.pdf",
+        "health2" to "https://www.mhlw.go.jp/bunya/iryou/kouhatu-iyaku/dl/02_120713.pdf",
         "health3" to "https://kakarikata.mhlw.go.jp/kakaritsuke/motou.html",
         "health5" to "https://kennet.mhlw.go.jp/information/information/policy/metabolic.html",
         "health9" to "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000187997.html",
@@ -145,8 +145,21 @@ object QuestionSources {
         "shinkoku1" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2024.htm",
         "society35" to "https://laws.e-gov.go.jp/law/129AC0000000089#Mp-At_1042",
         "seijin2" to "https://laws.e-gov.go.jp/law/129AC0000000089#Mp-At_4",
+        "society10" to "https://www.city.yokohama.lg.jp/kurashi/koseki-zei-hoken/zeikin/y-shizei/kojin-shiminzei-kenminzei/kojin-shiminzei-shosai/kojin.html",
+        "society23" to "https://www.nenkin.go.jp/service/jukyu/seido/roureinenkin/kuriage-kurisage/20140421-02.html",
+        "society53" to "https://www.mhlw.go.jp/stf/newpage_21917.html",
+        "law17" to "https://www.courts.go.jp/saiban/syurui/syurui_kazi/kazi_06_13/index.html",
+        "biz16" to "https://www.jftc.go.jp/file/flpamph.pdf",
+        "shinkoku4" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2030.htm",
+        "health6" to "https://www.jpnsh.jp/data/jsh2019_gen.pdf",
+        "food3" to "https://www.mhlw.go.jp/content/11130500/000365043.pdf",
+        "food8" to "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/shokuhin/syokuchu/01_00006.html",
+        "life3" to "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/shokuhin/syokuchu/01_00008.html",
+        "sign43" to "https://www.mlit.go.jp/road/sign/sign/douro/ichiran.pdf",
     ) + buildMap {
         fun source(url: String, vararg ids: String) = ids.forEach { put(it, url) }
+        source("https://www.kikkoman.co.jp/homecook/basic/measure/tools.html",
+            "num1", "num2", "num3", "num4")
         source("https://www.skr.mlit.go.jp/road/hyousiki/h_annai/roadsign/files/dourohyousikiichiran.pdf",
             "sign1", "sign3", "sign5", "sign6", "sign23", "sign60")
         source("https://www.umk.co.jp/udoki/20210417.html",

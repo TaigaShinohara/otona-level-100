@@ -69,6 +69,7 @@ cd app
   com.taigashinohara.otonalevel100.SessionDesignTest \
   com.taigashinohara.otonalevel100.MustKnowTest \
   com.taigashinohara.otonalevel100.OnboardingTest \
+  com.taigashinohara.otonalevel100.FirstSetTest \
   com.taigashinohara.otonalevel100.MusicTest \
   com.taigashinohara.otonalevel100.MusicPolicyTest \
   com.taigashinohara.otonalevel100.SfxTest \

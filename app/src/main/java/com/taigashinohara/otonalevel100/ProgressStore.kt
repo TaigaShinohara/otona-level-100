@@ -195,7 +195,8 @@ class ProgressStore(context: Context) {
         val reactions: Set<String> = emptySet(),
         val currentReaction: String? = null,
         val recallId: String? = null,
-        val practice: Boolean = false
+        val practice: Boolean = false,
+        val independent: Boolean = false
     )
 
     // Older installs recorded daily sets only. Never estimate unrecorded sets.
@@ -210,7 +211,18 @@ class ProgressStore(context: Context) {
                     if (s.mode == 0) {
                         editor.putInt("sessions_done", sessionsDone + 1)
                         // Closing an explanation, skipping and reopening are not answers.
-                        s.lastAnswerDay?.let { editor.putLong("last_daily_day", it) }
+                        s.lastAnswerDay?.let { day ->
+                            editor.putLong("last_daily_day", day)
+                            // 一日一枚まで。積み残しや、すでに決めた練習日を上書きしない。
+                            if (lastDailyDay != day && day == today() &&
+                                turns.keys.none { recallDay(it) in 1..(day + 1) }) {
+                                val id = s.items.withIndex().firstOrNull { (i, item) ->
+                                    s.results.getOrNull(i) in listOf('0', '1') &&
+                                        item.qid in turns && recallDay(item.qid) == 0L
+                                }?.value?.qid
+                                if (id != null) editor.putLong("recall_$id", day + 1)
+                            }
+                        }
                     }
                 }
             }
@@ -223,6 +235,7 @@ class ProgressStore(context: Context) {
             .putString("s_reaction", s.currentReaction)
             .putString("s_recall", s.recallId)
             .putBoolean("s_practice", s.practice)
+            .putBoolean("s_independent", s.independent)
             .putBoolean("s_answered", s.answered).putInt("s_chosen", s.chosen)
             .putBoolean("s_counted", s.counted)
             .putString("s_startGrads", s.startGrads.joinToString(","))
@@ -260,13 +273,14 @@ class ProgressStore(context: Context) {
             prefs.getStringSet("s_reactions", emptySet()).orEmpty().toSet(),
             prefs.getString("s_reaction", null),
             prefs.getString("s_recall", null),
-            prefs.getBoolean("s_practice", false)
+            prefs.getBoolean("s_practice", false),
+            prefs.getBoolean("s_independent", false)
         )
     }
 
     fun clearSession() {
         prefs.edit()
-            .remove("s_answer_day").remove("s_reactions").remove("s_reaction").remove("s_recall").remove("s_practice")
+            .remove("s_answer_day").remove("s_reactions").remove("s_reaction").remove("s_recall").remove("s_practice").remove("s_independent")
             .remove("s_items").remove("s_index").remove("s_correct").remove("s_xp")
             .remove("s_streak").remove("s_startXp").remove("s_mode")
             .remove("s_cardRevealed").remove("s_answered").remove("s_chosen").remove("s_counted")

@@ -198,6 +198,9 @@ class OnboardingTest {
         }
         assertEquals(1, taunts)
         assertTrue(sees("ひまわりの切符"))
+        assertTrue(sees("明日の予告"))
+        assertFalse(sees("おちびちゃん"))
+        assertEquals(ProgressStore.today() + 1, store.recallDay("keigo2"))
         assertTrue(sees("お疲れ様でした"))
         assertFalse(store.notebookFound)
         assertEquals("00000", store.loadSession()!!.results)
