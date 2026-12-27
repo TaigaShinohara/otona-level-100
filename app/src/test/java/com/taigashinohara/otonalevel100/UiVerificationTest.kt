@@ -119,7 +119,7 @@ class UiVerificationTest {
         click(b, "結果を見る")
         assertEquals(yesterday, store.lastDailyDay)
         assertNoCollapse(b, "日の記録", "前回のおさらい")
-        assertFalse(texts(b).any { "今日の分は完了" in it })
+        assertFalse(texts(b).any { "今日の日課" in it })
         b.finish()
         val restored = launch()
         assertNoCollapse(restored, "日の記録", "今日の5問をはじめる")
@@ -148,14 +148,14 @@ class UiVerificationTest {
             controller.recreate()
             val result = controller.get()
             settle(result)
-            assertNoCollapse(result, "今日の分は完了")
+            assertNoCollapse(result, "今日の日課")
             controller.pause().stop()
             java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT+14:00"))
             assertTrue(ProgressStore.today() > day)
             controller.restart().start().resume().visible()
             settle(result)
             assertNoCollapse(result, "日の記録", "今日の5問をはじめる")
-            assertFalse(texts(result).any { "今日の分は完了" in it })
+            assertFalse(texts(result).any { "今日の日課" in it })
             assertEquals(day, store.lastDailyDay)
             click(result, "今日の5問をはじめる")
             assertEquals(5, store.loadSession()!!.items.size)
@@ -273,12 +273,12 @@ class UiVerificationTest {
         capture(a, "recall-before-choices")
         a.finish()
         val b = launch()
-        click(b, "4択を見る")
+        click(b, "言えた・4択で確かめる")
         assertEquals(0, store.totalAnswered)
         assertEquals(start.items, store.loadSession()!!.items)
         b.finish()
         val c = launch()
-        assertEquals(null, findButton(c, "4択を見る"))
+        assertEquals(null, findButton(c, "言えた・4択で確かめる"))
         click(c, q.answerText)
         assertEquals(1, store.totalAnswered)
         assertTrue(ReviewLogic.isGraduated(store.stateFor(q.id)!!))
@@ -320,7 +320,7 @@ class UiVerificationTest {
         capture(a, "paused-recall")
         click(a, "思い出す練習　今日の予定 1問")
         val dialog = ShadowAlertDialog.getLatestAlertDialog()
-        assertTrue(allViews(dialog.window!!.decorView).filterIsInstance<TextView>().any { it.text == q.scene })
+        assertTrue(allViews(dialog.window!!.decorView).filterIsInstance<TextView>().any { it.text == turns.getValue(q.id).prompt })
         fun tapBoard(text: String) {
             allViews(dialog.window!!.decorView).first { it is Button && it.text == text && shown(it) }.performClick()
             settle(a)
@@ -390,7 +390,7 @@ class UiVerificationTest {
         store.saveState("econ4", ReviewLogic.State(2, ProgressStore.today(), 2))
         click(a, "復習")
         click(a, "1問を復習する")
-        click(a, "4択を見る")
+        click(a, "言えた・4択で確かめる")
         click(a, "貿易黒字")
         assertTrue(texts(a).any { it.contains("この問題は卒業") })
         assertTrue(ReviewLogic.isGraduated(store.stateFor("econ4")!!))
@@ -409,6 +409,7 @@ class UiVerificationTest {
         click(a, "貿易黒字")
         assertTrue(texts(a).any { it.contains("今度は思い出せた") })
         click(a, "次へ")
+        click(a, "まだ迷う・4択を見る")
         click(a, "部長が申されました")
         click(a, "結果を見る")
         click(a, "今日のおさらい")
@@ -483,6 +484,75 @@ class UiVerificationTest {
         assertEquals(items[0], store.recallOrder(items, day + 7).first())
         assertTrue(store.allStates().isEmpty())
         assertTrue(store.usedIds().isEmpty())
+    }
+
+    @Test fun yesterdayLetterOpensOnlyOnTheNextVisitDay() {
+        val a = launch()
+        val day = ProgressStore.today()
+        val store = ProgressStore(a)
+        store.totalAnswered = 5
+        store.sessionsDone = 1
+        store.lastDailyDay = day - 1
+        click(a, "復習")
+        click(a, "ホーム")
+        assertNoCollapse(a, ParkLetters.opening(day))
+        capture(a, "return-letter")
+        store.lastDailyDay = day - 2
+        click(a, "復習")
+        click(a, "ホーム")
+        assertFalse(texts(a).contains(ParkLetters.opening(day)))
+    }
+
+    @Test fun recognitionWithoutRecallKeepsTwoSuccessesUntilTomorrow() {
+        val a = launch()
+        val store = ProgressStore(a)
+        val day = ProgressStore.today()
+        store.saveState("econ4", ReviewLogic.State(2, day, 2))
+        click(a, "復習")
+        click(a, "1問を復習する")
+        click(a, "まだ迷う・4択を見る")
+        a.finish()
+        val b = launch()
+        click(b, "貿易黒字")
+        assertEquals(ReviewLogic.State(2, day + 1, 2), store.stateFor("econ4"))
+        assertEquals(1, store.totalCorrect)
+        assertNoCollapse(b, "明日は4択を見る前に言えたら卒業")
+    }
+
+    @Test fun scheduledPracticeStopsAtItsOwnBoundary() {
+        val a = launch()
+        val store = ProgressStore(a)
+        val day = ProgressStore.today()
+        for (id in listOf("keigo2", "econ4", "keigo1"))
+            store.saveState(id, ReviewLogic.State(1, day + 2, 1))
+        store.planRecall("keigo2", day - 2, false)
+        store.planRecall("econ4", day - 1, false)
+        store.planRecall("keigo1", day, true)
+        click(a, "復習")
+        click(a, "思い出す練習　今日の予定 2問")
+        val board = ShadowAlertDialog.getLatestAlertDialog()
+        fun visible(text: String) = allViews(board.window!!.decorView).filterIsInstance<TextView>()
+            .any { it.text == text && shown(it) }
+        fun tap(text: String) {
+            allViews(board.window!!.decorView).first { it is Button && it.text == text && shown(it) }.performClick()
+            settle(a)
+        }
+        assertTrue(visible("今日の予定　1/2"))
+        assertFalse(visible("次の場面へ"))
+        tap("答え合わせ")
+        assertTrue(visible("お先に失礼します。"))
+        tap("言えた")
+        tap("次の場面へ")
+        assertTrue(visible("今日の予定　2/2"))
+        tap("答え合わせ")
+        tap("まだだった")
+        assertTrue(visible("今日の予定 2問、完了！"))
+        assertFalse(visible("最初の場面に戻る"))
+        assertEquals(day + 7, store.recallDay("keigo1"))
+        tap("おかわり・使った場面を探す")
+        assertTrue(visible("使った場面を探す"))
+        tap("閉じる")
+        assertEquals(null, findButton(a, "思い出す練習　今日の予定 2問"))
     }
 
     private fun launch(): MainActivity {
@@ -1123,7 +1193,7 @@ class UiVerificationTest {
             }
         }
         assertTrue("result screen not reached: ${texts(a)}", texts(a).any { it.contains("問中") && it.contains("正解") })
-        assertNoCollapse(a, "今日の分は完了")
+        assertNoCollapse(a, "今日の日課")
         assertFalse("placeholder must not cover the celebration: ${texts(a)}",
             texts(a).any { it.contains("考え中") || it.contains("端末AI") })
         assertButtonFullyVisible(a, "ホームへ戻る")
