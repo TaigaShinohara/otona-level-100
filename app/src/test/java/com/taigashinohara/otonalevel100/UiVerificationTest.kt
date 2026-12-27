@@ -486,6 +486,113 @@ class UiVerificationTest {
         assertTrue(store.usedIds().isEmpty())
     }
 
+    @Test fun deferredTicketRemainsAvailableWithoutShorteningIndependentPractice() {
+        val a = launchWithQuestion("keigo2")
+        val day = ProgressStore.today()
+        val store = ProgressStore(a)
+        a.getSharedPreferences("otona_progress", 0).edit()
+            .putLong("ticket_day", day - 1).putString("ticket_id", "keigo2").apply()
+        val q = requireNotNull(Questions.byId("keigo2"))
+        store.planRecall(q.id, day, true)
+        click(a, q.answerText)
+        click(a, "昨日の切符を開く")
+        pressInNotice("あとで練習する")
+        settle(a)
+        assertEquals(day + 7, store.recallDay(q.id))
+        assertEquals(q, store.dueTicket(day))
+        assertEquals(q, store.dueTicket(day + 1))
+        click(a, "ホームへ戻る")
+        click(a, "思い出す練習　今日の予定 1問")
+        val notice = ShadowAlertDialog.getLatestAlertDialog()
+        fun tap(text: String) {
+            allViews(notice.window!!.decorView).first { it is Button && it.text == text && shown(it) }.performClick()
+            settle(a)
+        }
+        tap("ヒント")
+        tap("答え合わせ")
+        tap("言えた")
+        assertTrue(store.stampedIds().isEmpty())
+        assertEquals(null, store.dueTicket(day))
+        assertEquals(day + 1, store.recallDay(q.id))
+    }
+
+    @Test fun theMissOnTheTicketWinsOverAnEarlierHitAndOtherDuePractice() {
+        val a = launch()
+        val day = ProgressStore.today()
+        val store = ProgressStore(a)
+        val ids = listOf("keigo2", "keigo39", "manner17")
+        val items = ids.map { ProgressStore.SavedItem(it, listOf(0, 1, 2, 3)) }
+        val session = ProgressStore.SavedSession(items, 3, 2, 20, 1, 0, 0, false, -1,
+            true, results = "101", lastAnswerDay = day)
+        store.planRecall("manner17", day - 2, false)
+        store.saveSession(session, completed = true)
+        assertEquals("keigo39", store.ticket(day)?.id)
+        assertEquals(0L, store.recallDay("keigo2"))
+        assertEquals(day + 1, store.recallDay("keigo39"))
+        assertEquals(day - 1, store.recallDay("manner17"))
+        assertEquals("keigo39", store.recallOrder(ids.mapNotNull(Questions::byId), day + 1).first().id)
+        val preview = store.preview(day)
+        val opening = store.opening(day + 1)
+        store.saveSession(session.copy(counted = false))
+        store.saveSession(session.copy(results = "011"), completed = true)
+        assertEquals("keigo39", store.ticket(day)?.id)
+        assertEquals(preview, store.preview(day))
+        assertEquals(opening, store.opening(day + 1))
+        store.markHint(day + 1)
+        assertTrue(ProgressStore(a).ticketHinted(day + 1))
+        assertFalse(ProgressStore(a).ticketHinted(day + 2))
+    }
+
+    @Test fun dailyCourseFinishesWithOneUnscoredTicketAndWritesANotebookStamp() {
+        val a = launchWithQuestion("econ4")
+        val store = ProgressStore(a)
+        val day = ProgressStore.today()
+        store.saveState("keigo2", ReviewLogic.State(1, day, 0))
+        store.planRecall("keigo2", day - 1, false)
+        a.getSharedPreferences("otona_progress", 0).edit()
+            .putLong("ticket_day", day - 1).putString("ticket_id", "keigo2").apply()
+        click(a, "貿易黒字")
+        val xp = store.xp
+        click(a, "昨日の切符を開く")
+        val board = ShadowAlertDialog.getLatestAlertDialog()
+        fun tap(text: String) {
+            allViews(board.window!!.decorView).first { it is Button && it.text == text && shown(it) }.performClick()
+            settle(a)
+        }
+        fun visible(text: String) = allViews(board.window!!.decorView).any {
+            it is TextView && text in it.text && shown(it)
+        }
+        assertTrue(visible(turns.getValue("keigo2").prompt))
+        assertFalse(visible("お先に失礼します。"))
+        tap("答え合わせ")
+        tap("言えた")
+        assertTrue(visible("切符にスタンプ"))
+        tap("結果を見る")
+        assertEquals(day, store.lastDailyDay)
+        assertEquals(day + 7, store.recallDay("keigo2"))
+        assertEquals(setOf("keigo2"), store.stampedIds())
+        assertEquals(1, store.totalAnswered)
+        assertEquals(xp, store.xp)
+        assertTrue(store.usedIds().isEmpty())
+        store.toggleUsed("keigo2")
+        val notebook = NotebookScreen(a, NotebookStore(a), 5)
+        notebook.open()
+        fun read(text: String) {
+            allViews(notebook.window!!.decorView).first { it is Button && it.text == text && shown(it) }.performClick()
+            settle(a)
+        }
+        read("自分")
+        read("切符のスタンプ　1件")
+        read("敬語　1件")
+        assertTrue(allViews(notebook.window!!.decorView).any { it is TextView && "お先に失礼します。" in it.text })
+        read("自分のページへ")
+        read("暮らしで使えた　1件")
+        read("敬語　1件")
+        assertTrue(allViews(notebook.window!!.decorView).any { it is TextView && "お疲れ様でした" in it.text })
+        assertTrue(JournalStore(a).entries(true).isEmpty())
+        notebook.dismiss()
+    }
+
     @Test fun yesterdayLetterOpensOnlyOnTheNextVisitDay() {
         val a = launch()
         val day = ProgressStore.today()
