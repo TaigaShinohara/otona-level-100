@@ -30,7 +30,18 @@ class ProgressStore(context: Context) {
     /** 「思い出す練習」での自己評価。期日の来ていた場面だけを、今日の分として数える。 */
     internal fun rateRecall(id: String, today: Long, independently: Boolean) {
         if (recallDay(id) in 1..today) prefs.edit { putPracticed(id, today) }
+        if (independently) creditRecall(id, today)
         planRecall(id, today, independently)
+    }
+
+    /**
+     * 選択肢なしで思い出せたら、期日の来ている復習を1回済ませたことにする。
+     * 自己評価なので加点はなく、卒業の回だけは必ず問題を解いて決める。
+     */
+    private fun creditRecall(id: String, today: Long) {
+        val state = stateFor(id)?.takeIf { ReviewLogic.isDue(it, today) } ?: return
+        val next = ReviewLogic.onAnswer(state, true, today)
+        if (!ReviewLogic.isGraduated(next)) saveState(id, next)
     }
 
     private fun recallAgain(): Set<String> = prefs.getStringSet("recall_again", null).orEmpty()
@@ -56,6 +67,8 @@ class ProgressStore(context: Context) {
 
     internal fun preview(day: Long) = if (ticket(day) == null) ParkLetters.preview(day)
         else prefs.getString("ticket_preview", null) ?: ParkLetters.preview(day)
+
+    private fun recentStories() = prefs.getString("story_recent", null).orEmpty().split(",").filter { it.isNotEmpty() }
 
     internal fun opening(day: Long) = if (ticket(day - 1) == null) ParkLetters.opening(day)
         else prefs.getString("ticket_opening", null) ?: ParkLetters.opening(day)
@@ -88,6 +101,7 @@ class ProgressStore(context: Context) {
     internal fun markHint(day: Long) = prefs.edit { putLong("ticket_hint", day) }
 
     internal fun rateTicket(id: String, day: Long, independent: Boolean) {
+        if (independent) creditRecall(id, day)
         prefs.edit {
             putLong("ticket_rated", day)
             putLong("recall_$id", day + if (independent) 7 else 1)
@@ -186,13 +200,28 @@ class ProgressStore(context: Context) {
         set(v) = prefs.edit().putInt("level_floor", v).apply()
 
     /**
+     * 今のレベル。Lv.100だけは、必修を[MustKnow.EXIT]問覚えるまで開かない。
+     * 一度着いた人を戻すことはない。
+     */
+    internal fun levelFor(points: Int): Int {
+        val level = LevelSystem.levelForXp(points, levelFloor)
+        val waiting = level == LevelSystem.MAX_LEVEL && levelFloor < level &&
+            MustKnow.remembered(allStates()) < MustKnow.EXIT
+        return if (waiting) level - 1 else level
+    }
+
+    /** ポイントは足りていて、覚えた必修の数だけを待っているか。 */
+    internal val waitingAtExit: Boolean
+        get() = levelFor(xp) == LevelSystem.MAX_LEVEL - 1 && LevelSystem.levelForXp(xp) == LevelSystem.MAX_LEVEL
+
+    /**
      * Adds XP and raises [levelFloor] in a single atomic edit, so the two
      * values can never be persisted out of step. Returns the XP actually added.
      */
     fun addXp(isReview: Boolean, streakAfter: Int): Int {
-        val gain = LevelSystem.xpGain(isReview, streakAfter, LevelSystem.levelForXp(xp, levelFloor))
-        val p = LevelSystem.addXp(xp, levelFloor, gain)
-        prefs.edit().putInt("xp", p.xp).putInt("level_floor", p.levelFloor).apply()
+        val gain = LevelSystem.xpGain(isReview, streakAfter, levelFor(xp))
+        val total = xp + gain
+        prefs.edit().putInt("xp", total).putInt("level_floor", levelFor(total)).apply()
         return gain
     }
 
@@ -283,7 +312,7 @@ class ProgressStore(context: Context) {
 
     // Older installs recorded daily sets only. Never estimate unrecorded sets.
     val notebookSets get() = prefs.getInt("book_sets", sessionsDone)
-    val notebookFound get() = LevelSystem.levelForXp(xp, levelFloor) >= 5 || notebookSets >= 2
+    val notebookFound get() = levelFor(xp) >= 5 || notebookSets >= 2
 
     fun saveSession(s: SavedSession, completed: Boolean = false) {
         prefs.edit()
@@ -309,9 +338,10 @@ class ProgressStore(context: Context) {
                                     editor.putLong("ticket_day", day).putString("ticket_id", ticket.id)
                                     val due = recallDay(ticket.id)
                                     if (due == 0L) editor.putLong("recall_${ticket.id}", day + 1)
-                                    val story = ParkPost.write(day, ticket, s.results, LevelSystem.levelForXp(xp, levelFloor),
-                                        sessionsDone, stampedIds().size, usedIds().size)
-                                    editor.putString("ticket_preview", story.first).putString("ticket_opening", story.second)
+                                    val story = ParkPost.write(day, ticket, s.results, levelFor(xp),
+                                        sessionsDone, stampedIds().size, usedIds().size, recentStories())
+                                    editor.putString("ticket_preview", story.preview).putString("ticket_opening", story.opening)
+                                        .putString("story_recent", (recentStories() + story.id).takeLast(ParkPost.REST).joinToString(","))
                                 }
                             }
                         }

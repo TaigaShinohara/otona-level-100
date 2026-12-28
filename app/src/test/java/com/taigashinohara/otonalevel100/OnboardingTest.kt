@@ -181,6 +181,7 @@ class OnboardingTest {
     }
 
     @Test
+    @Config(sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
     fun 入園から全問外しても初回にひまわりと見送りの言葉に会える() {
         walk(Worry.MANNERS, right = false, shot = null)
         val items = store.loadSession()!!.items
