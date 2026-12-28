@@ -142,7 +142,7 @@ internal val turns = mapOf(
 
 /** 同じ日におかわりしても予告は変えない。翌朝、ホームで続きを読める。 */
 internal object ParkLetters {
-    private val letters = listOf(
+    val all = listOf(
         "消えた観覧車の灯り、誰がつけるのかな？" to "観覧車にひとつ灯りがついた。窓の向こうで、ひまわりが手を振っている。",
         "木馬のたてがみに、何か結んであるよ。" to "木馬のリボンをほどくと、小さな紙に「また会えたね」。",
         "売店の奥で、夜中にポンッと音がするんだ。" to "売店から甘い匂い。管理人の帽子にポップコーンが一粒。",
@@ -151,7 +151,7 @@ internal object ParkLetters {
         "切符売り場に、小さな足あとが続いてる。" to "足あとの先で管理人が居眠り。片足に、まだ青いインクがついている。",
         "閉園したのに、どこからか拍手が聞こえるよ。" to "舞台の幕が開いた。客席の仲間たちが、きみに拍手を送っている。"
     )
-    private fun letter(day: Long) = letters[Math.floorMod(day, letters.size.toLong()).toInt()]
+    private fun letter(day: Long) = all[Math.floorMod(day, all.size.toLong()).toInt()]
     fun preview(day: Long) = "明日の予告　" + letter(day).first
     fun opening(day: Long) = letter(day - 1).second
 }

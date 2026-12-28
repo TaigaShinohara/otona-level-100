@@ -235,7 +235,7 @@ internal class WheelScene(
         Gondola(context, GENRE_GLYPHS[i], i, learning[i] + solved[i] > 0, words).apply {
             isSoundEffectsEnabled = false
             setOnClickListener { pick(i) }
-            contentDescription = "$name。学習中 ${learning[i]}問、卒業 ${solved[i]}問、全${totals[i]}問"
+            contentDescription = "$name。覚えた ${solved[i]}問、練習中 ${learning[i]}問、全${totals[i]}問"
         }.also { place(it, 171f, 222f, 48f, 48f) }
     }
 
@@ -248,8 +248,8 @@ internal class WheelScene(
             if (split == null) name else name.replaceRange(split, split + 1, "\n")
         }
         nameText.contentDescription = name
-        unitText.text = "学習中 ${learning[selected]}問"
-        countText.text = "卒業 ${solved[selected]}問"
+        unitText.text = "練習中 ${learning[selected]}問"
+        countText.text = "覚えた ${solved[selected]}問"
         gondolas.forEachIndexed { i, g -> g.isSelected = i == selected; g.invalidate() }
         arrange()
         invalidate()

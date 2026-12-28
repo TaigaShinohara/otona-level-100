@@ -318,6 +318,7 @@ object SessionDesign {
      * has never met, they come before other new questions and keep
      * [MustKnow.slots] places free, so a run of heavy review days cannot lock
      * them out. The oldest reviews still fill the rest; any left over stay due.
+     * The first new place goes to the genre met least, the others to [worries].
      */
     fun pickDaily(
         pool: List<Question>,
@@ -330,6 +331,7 @@ object SessionDesign {
         returning: Boolean,
         random: kotlin.random.Random = kotlin.random.Random,
         must: Set<String> = emptySet(),
+        worries: List<String> = emptyList(),
     ): List<Question> {
         val mustFresh = pool.filter { it.id in must && it.id !in states }
         val mustSlots = minOf(MustKnow.slots(size, reviews.required.size), mustFresh.size)
@@ -344,8 +346,14 @@ object SessionDesign {
         if (selected.size < openSlots && seasonalPick != null) selected += seasonalPick
 
         val fresh = pool.filter { it.id !in states && it !in selected }
-        selected += pickNew(mustFresh.filter { it !in selected }, size - selected.size, level, random, sessionsDone)
-        selected += pickNew(fresh.filter { it !in selected }, size - selected.size, level, random, sessionsDone)
+        val room = size - selected.size
+        repeat(room) { slot ->
+            val open = fresh.filter { it !in selected }
+            val near = if (slot == 0) neglected(open, mustFresh, pool, states, selected)
+                else open.filter { it in mustFresh && it.category in worries }
+            val from = near.ifEmpty { open.filter { it in mustFresh } }.ifEmpty { open }
+            selected += pickNew(from, 1, level, random, sessionsDone)
+        }
 
         val practice = pool.filter { it !in selected }.shuffled(random)
             .sortedBy { states[it.id]?.let(ReviewLogic::isGraduated) == true }
@@ -364,6 +372,23 @@ object SessionDesign {
         }
         return orderWave(reviewItems, selected.filter { it !in reviewItems }, random)
     }
+
+    /** 出会いの少ない分野から一問。必修が尽きた分野も、[GENRE_FLOOR]問までは必修以外で補う。 */
+    private fun neglected(open: List<Question>, mustFresh: List<Question>, pool: List<Question>,
+                          states: Map<String, ReviewLogic.State>, selected: List<Question>): List<Question> {
+        if (mustFresh.isEmpty()) return emptyList()
+        val met = pool.filter { it.id in states || it in selected }.groupingBy { it.category }.eachCount()
+        val byGenre = open.groupBy { it.category }.mapNotNull { (genre, questions) ->
+            val count = met[genre] ?: 0
+            val must = questions.filter { it in mustFresh }
+            val choice = must.ifEmpty { if (count < GENRE_FLOOR) questions else emptyList() }
+            if (choice.isEmpty()) null else count to choice
+        }
+        val least = byGenre.minOfOrNull { it.first } ?: return emptyList()
+        return byGenre.filter { it.first == least }.flatMap { it.second }
+    }
+
+    const val GENRE_FLOOR = 3
 
     /**
      * Order a daily set into the wave (design v1.3 §3.5): an opener (a review

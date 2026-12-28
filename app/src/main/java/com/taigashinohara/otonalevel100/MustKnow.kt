@@ -35,6 +35,9 @@ object MustKnow {
     fun remembered(states: Map<String, ReviewLogic.State>): Int =
         ids.count { id -> states[id]?.let(ReviewLogic::isGraduated) == true }
 
+    /** 出口が開くまでに覚えたい必修の数。レベルは解いた量で進むが、最後の一つだけは覚えた量で決まる。 */
+    const val EXIT = 80
+
     /** 復習がこの数を超えてたまったら、新しい必修を1問減らして復習に回す。 */
     const val BUSY_REVIEWS = 10
 

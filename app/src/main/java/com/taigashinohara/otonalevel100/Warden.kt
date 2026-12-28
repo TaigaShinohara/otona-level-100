@@ -75,20 +75,37 @@ internal enum class Warden(
         else -> right
     }
 
-    fun result(correct: Int, attempted: Int, skipped: Int): String = when {
-        attempted == 0 -> when {
-            this == DEFEATED -> "お帰りですか？ 結構なことです。"
-            this >= HOSTILE -> "そうだ。何も答えずに引き返せ。"
-            else -> "そうそう、答えずに遊んでいよう。"
-        }
-        skipped == 0 && correct == attempted -> when {
-            this == DEFEATED -> "全問正解。心よりお祝い申し上げ……たくもございません。"
-            this >= FRACTURE -> "全問正解だと！？ 門が……門が開いてしまう！"
-            this >= HOSTILE -> "全問正解だと？ 採点機まで裏切ったか！"
-            this >= ANNOYED -> "全問正解……？ だれがこんな問題を仕込んだ。"
-            else -> "全問正解？ ……もう一回数え直していい？"
-        }
-        correct == 0 -> wrong
-        else -> gate
+    /** 何問か外した日の一言。同じ台詞が続かないように、日ごとに替える。 */
+    private val partial get() = listOf(gate) + when (this) {
+        NURSERY -> listOf("お昼寝する？ お布団あるよ。", "むずかしかったねぇ。もうおしまい。")
+        TEASE -> listOf("爪先立ち、疲れない？", "惜しい惜しい。子供にしてはね。")
+        FLUKE -> listOf("柵、もう一段高くしておくね。", "今日の運は、もう使い切ったでしょ。")
+        ANNOYED -> listOf("看板を「本日休園」に替えてこよう。", "毎日来る客なんて、キミくらいだよ。")
+        ALERT -> listOf("こいつの答案、金庫にしまっておけ。", "見張り台から報告。まだ帰りません。")
+        TEMPT -> listOf("風船もつけるよ。帰らないならね。", "外は雨だよ。ここは毎日お祭り。")
+        HOSTILE -> listOf("出口の矢印は、全部逆に向けておいた。", "その頭から、答えを返してもらおうか。")
+        AFRAID -> listOf("錠前を替えたのに、まだ開くのか……。", "足音が近い。明かりを消せ。")
+        FRACTURE -> listOf("縫っても縫っても、光が漏れる……。", "外の音を聞くな。あれは風だ！")
+        DESPERATE -> listOf("頼む、明日は来ないでくれ。", "もう幕がない。空が、全部見えてしまう。")
+        DEFEATED -> listOf("お見送りの係は、本日もボクでございます。", "まだお忘れ物がございましたか。")
     }
+
+    fun result(correct: Int, attempted: Int, skipped: Int, day: Long = 0): String = when {
+        attempted == 0 -> when {
+            this == DEFEATED -> listOf("お帰りですか？ 結構なことです。", "見るだけのお客様も、歓迎いたしかねます。")
+            this >= HOSTILE -> listOf("そうだ。何も答えずに引き返せ。", "白紙か。それでいい。")
+            else -> listOf("そうそう、答えずに遊んでいよう。", "問題なんて、見なかったことにしよう。")
+        }.on(day)
+        skipped == 0 && correct == attempted -> when {
+            this == DEFEATED -> listOf("全問正解。心よりお祝い申し上げ……たくもございません。", "全問正解。係員一同、歯ぎしりしております。")
+            this >= FRACTURE -> listOf("全問正解だと！？ 門が……門が開いてしまう！", "全問正解の鐘を鳴らすな！ 空に響く！")
+            this >= HOSTILE -> listOf("全問正解だと？ 採点機まで裏切ったか！", "全問正解……。誰だ、こいつに教えたのは！")
+            this >= ANNOYED -> listOf("全問正解……？ だれがこんな問題を仕込んだ。", "全問正解？ 花火は上げないからね。")
+            else -> listOf("全問正解？ ……もう一回数え直していい？", "全問正解？ 答え、透けて見えてた？")
+        }.on(day)
+        correct == 0 -> wrong
+        else -> partial.on(day)
+    }
+
+    private fun List<String>.on(day: Long) = this[Math.floorMod(day, size.toLong()).toInt()]
 }

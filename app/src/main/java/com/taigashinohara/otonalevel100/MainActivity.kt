@@ -26,7 +26,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -34,11 +36,15 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.doOnLayout
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.time.LocalDate
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -155,6 +161,12 @@ import kotlinx.coroutines.launch
  * Logic (XP, Leitner, sessions) is unchanged from v0.3.3.
  */
 class MainActivity : ComponentActivity() {
+    private companion object {
+        /** 案内で選んだ困りごとを優先して出す、日課の回数。約2週間。 */
+        const val WORRY_SETS = 14
+        /** 久しぶりの人を迎える日数。 */
+        const val LONG_AWAY = 7
+    }
 
     // ---------- Look: four worlds, one per place (ART_DIRECTION v3.0) ----------
     private val dark: Boolean by lazy {
@@ -534,6 +546,7 @@ class MainActivity : ComponentActivity() {
 
     private fun levelDescription(level: Int, questionsLeft: Int) =
         if (level == LevelSystem.MAX_LEVEL) "レベル$level。最高レベル到達"
+        else if (store.waitingAtExit) "レベル$level。" + goal(level, store.allStates())
         else "レベル$level。次のレベルまであと約${questionsLeft}問"
 
     private fun approxQuestionsLeft(xp: Int): Int =
@@ -541,7 +554,7 @@ class MainActivity : ComponentActivity() {
 
     /** Current level with the never-decrease floor (design v1.3 §3.5). */
     private fun currentLevel(xp: Int = store.xp): Int {
-        val lv = LevelSystem.levelForXp(xp, store.levelFloor)
+        val lv = store.levelFor(xp)
         if (lv > store.levelFloor) store.levelFloor = lv
         return lv
     }
@@ -555,15 +568,19 @@ class MainActivity : ComponentActivity() {
         if (store.sessionsDone == 0 && states.isEmpty()) {
             store.worry?.firstSet(size)?.let { return it }
         }
+        // 昨日の切符は日課の最後に思い出す。同じ問題を途中で先に出さない。
+        val ticket = store.dueTicket(today)
+        val due = reviews.copy(required = reviews.required - setOfNotNull(ticket))
         val returning = store.lastDailyDay >= 0 && today - store.lastDailyDay >= 2
         // 最初のセットは、案内で選んだ困りごとのジャンルだけから出す。季節の問題は次から。
         val genres = store.worry?.genres.orEmpty().takeIf { store.sessionsDone == 0 }.orEmpty()
         val seasonal = if (genres.isEmpty()) Seasonal.activeOn(LocalDate.ofEpochDay(today))?.first?.questionIds
             .orEmpty().mapNotNull(Questions::byId) else emptyList()
         val pool = if (genres.isEmpty()) Questions.all else Questions.all.filter { it.category in genres }
-        val picked = SessionDesign.pickDaily(pool, states, reviews, seasonal, size,
+        val picked = SessionDesign.pickDaily(pool, states, due, seasonal, size,
             currentLevel(), store.sessionsDone, returning, Random(today * 31 + store.sessionsDone),
-            must = MustKnow.ids)
+            must = MustKnow.ids,
+            worries = store.worry?.genres.orEmpty().takeIf { store.sessionsDone < WORRY_SETS }.orEmpty())
         val first = store.deferredTrialId?.let(Questions::byId)?.takeIf { it.id !in states } ?: return picked
         return (listOf(first) + picked.filterNot { it.id == first.id }).take(size)
     }
@@ -576,11 +593,26 @@ class MainActivity : ComponentActivity() {
         gravity = Gravity.CENTER
     }
 
+    /** 次に目指すもの。Lv.99からは、レベルの代わりに覚えた数で伝える。 */
+    private fun goal(level: Int, states: Map<String, ReviewLogic.State>): String? {
+        val learned = MustKnow.remembered(states)
+        val left = MustKnow.ids.size - learned
+        return when {
+            level == LevelSystem.MAX_LEVEL - 1 && learned < MustKnow.EXIT ->
+                "出口まで、覚える必修はあと${MustKnow.EXIT - learned}問"
+            level < LevelSystem.MAX_LEVEL -> null
+            left > 0 -> "次の目標　必修をあと${left}問覚える"
+            else -> {
+                val rest = Questions.all.count { q -> states[q.id]?.let(ReviewLogic::isGraduated) != true }
+                if (rest > 0) "次の目標　全${Questions.all.size}問まで、あと${rest}問" else "全${Questions.all.size}問を覚えた"
+            }
+        }
+    }
+
     /** レベルは解いた量。大人になった日には、覚えた量も伝える。 */
-    private fun mustKnowCount(first: Boolean): View {
+    private fun mustKnowCount(): View {
         val total = MustKnow.ids.size
         val done = MustKnow.remembered(store.allStates())
-        if (!first) return label("覚えた必修　$done / ${total}問", sizeSmall, look.sub)
         return column(side = 0).apply {
             addView(heading(if (done == 0) "必修${total}問は、これから。" else "必修${total}問中　${done}問を覚えた", look.accent))
             if (done in 1 until total) addView(label("残りは、これからの日課で。", sizeBody, look.text))
@@ -648,7 +680,11 @@ class MainActivity : ComponentActivity() {
                 breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
             }
         }, matchWrap())
-        main.addView(voice(when {
+        // 管理人の一言は一つだけ。休んだあとと、昨日の続きがある日は、園の仲間が迎える。
+        val away = if (store.lastDailyDay >= 0) today - store.lastDailyDay else 0
+        main.addView(if (away >= LONG_AWAY) label("ひまわり「おかえり！ レベルも記録も、そのままだよ」", sizeBody, look.text, bodyLeading = true)
+        else if (away == 1L && !firstVisit) label(store.opening(today), sizeBody, look.text, bodyLeading = true)
+        else voice(when {
             firstVisit -> "大人になりたい？ 夢の遊園地から出てみせてよ。"
             book.seen.isEmpty() -> warden.home
             warden == Warden.ALERT -> "キミ、最近……誰かと話してる？"
@@ -657,9 +693,6 @@ class MainActivity : ComponentActivity() {
             warden == Warden.FRACTURE -> "誰だ……誰がお前にそんなことを教えた？"
             else -> warden.home
         }))
-        if (store.lastDailyDay == today - 1 && !firstVisit) {
-            main.addView(label(store.opening(today), sizeBody, look.text, bodyLeading = true), matchWrap(6))
-        }
         val states = store.allStates()
         if (store.deferredTrialId != null && saved == null)
             main.addView(label("3問でも5問でも、保留した1問から始まります。", sizeBody, look.text))
@@ -683,10 +716,18 @@ class MainActivity : ComponentActivity() {
         val rest = column()
         // 初めての人にだけ、安心して始められることを伝える。以後は「掟」で読める。
         if (store.totalAnswered == 0) rest.addView(label("間違えてもレベルは下がりません。", sizeSmall, look.sub))
-        if (store.notebookFound) rest.addView(notebookButton(), matchWrap(6))
+        // 帳面は、新しい書き込みがある日だけ出す。続きは園の案内から読める。
+        val newPages = store.notebookFound && book.available(level).any { it.id !in book.seen }
+        // 絵が途中で切れないように、低い画面では棚を、練習の予定がある日は帳面を最初の画面に出さない。
+        val room = resources.configuration.run { screenHeightDp / fontScale }
+        val low = room < 720
+        val practiceDue = (doneToday || saved != null && !saved.counted) &&
+            store.scheduled(Questions.pool.filter { it.id in states }, today).isNotEmpty()
+        val bannerShown = newPages && room >= 560 && !practiceDue
+        if (bannerShown) rest.addView(notebookButton(), matchWrap(6))
         val baseStates = Questions.all.mapNotNull { states[it.id] }
         val graduated = baseStates.count(ReviewLogic::isGraduated)
-        val progress = "学習中 ${baseStates.size - graduated}問　卒業 ${graduated}問"
+        val progress = "覚えた ${graduated}問　練習中 ${baseStates.size - graduated}問"
         val rates = Questions.categories.map { cat ->
             val qs = Questions.all.filter { it.category == cat }
             if (qs.isEmpty()) 0f else qs.count { it.id in states } / qs.size.toFloat()
@@ -694,11 +735,11 @@ class MainActivity : ComponentActivity() {
         val shelf = column(side = 0).apply {
             foreground = focusRing()
             isFocusable = true
-            contentDescription = "通常問題の進み具合。$progress。カテゴリを開く"
+            contentDescription = "$progress。カテゴリを開く"
             parkPress()
             setOnClickListener { pulse(); showScreen(2) }
         }
-        shelf.addView(BottleShelf(this, rates, type.words(World.TONIC), dark).apply {
+        if (!low) shelf.addView(BottleShelf(this, rates, type.words(World.TONIC), dark).apply {
             onGenre = { index ->
                 pickedGenre = index
                 pulse()
@@ -706,10 +747,10 @@ class MainActivity : ComponentActivity() {
             }
             maxHeight = dp((resources.configuration.screenHeightDp - 540).coerceIn(96, 212))
         }, matchWrap())
-        if (baseStates.isNotEmpty()) shelf.addView(caption("通常問題　$progress").apply {
+        if (baseStates.isNotEmpty()) shelf.addView(caption(progress).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, 0, matchWrap())
-        rest.addView(shelf, matchWrap(16))
+        if (shelf.childCount > 0) rest.addView(shelf, matchWrap(16))
 
         // 変装は結果画面で選ぶ。あとから変えるときは、フクロウか園の案内から。
         val branches = OwlGrowth.canBranch(level)
@@ -723,6 +764,10 @@ class MainActivity : ComponentActivity() {
 
         val guide = quietButton("園の案内") {
             notice("園の案内") { close ->
+                val remembered = MustKnow.remembered(states)
+                addView(label("覚えた必修　$remembered / ${MustKnow.ids.size}問", sizeBody, look.text))
+                if (level < LevelSystem.MAX_LEVEL)
+                    addView(label("${MustKnow.EXIT}問覚えると、Lv.100の出口が開きます。", sizeSmall, look.sub))
                 Seasonal.activeOn(LocalDate.ofEpochDay(today))?.let { (event, window) ->
                     addView(secondaryButton("今日は何の日　${event.name}") {
                         close(); showSeason(event, window.second, today)
@@ -736,6 +781,8 @@ class MainActivity : ComponentActivity() {
                     backToHome.isEnabled = true
                     showAiDiagnostics()
                 }, matchWrap(10))
+                if (store.notebookFound && !bannerShown) addView(notebookButton(), matchWrap(10))
+                addView(secondaryButton("記録の控え") { close(); showBackup() }, matchWrap(10))
                 addView(quietButton("閉じる") { close() }, matchWrap(4))
             }
         }
@@ -756,6 +803,7 @@ class MainActivity : ComponentActivity() {
             }
             main.addView(label(daily, sizeSmall, look.sub))
         }
+        goal(level, states)?.let { main.addView(label(it, sizeBody, look.text)) }
         if (saved != null && !saved.counted && saved.index < saved.items.size)
             main.addView(soundToggle(), matchWrap(4))
         if (learned.isNotEmpty()) {
@@ -767,7 +815,7 @@ class MainActivity : ComponentActivity() {
             val practice = quietButton(practiceTitle()) {
                 showRecall(learned, ProgressStore.today()) { showHome() }
             }
-            if ((doneToday || saved != null && !saved.counted) && store.scheduled(learned, today).isNotEmpty()) {
+            if (practiceDue) {
                 main.addView(practice, matchWrap(4))
                 rest.addView(guide, matchWrap(12))
             } else {
@@ -784,7 +832,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showRules(warden: Warden) = notice("夢の遊園地の掟") { close ->
-        addView(label("一　新しい問題や期日の来た復習に正解すると、レベルが進みます。\n二　間違えても、休んでも、レベルは下がりません。\n三　Lv.100に達した客は大人と認められ、園は引き止められません。", sizeBody, look.text, bodyLeading = true))
+        addView(label("一　新しい問題や期日の来た復習に正解すると、レベルが進みます。\n二　間違えても、休んでも、レベルは下がりません。\n三　Lv.100の出口は、必修${MustKnow.EXIT}問を覚えると開きます。\n四　出口に着いた客を、園は引き止められません。", sizeBody, look.text, bodyLeading = true))
         if (warden == Warden.DEFEATED) {
             addView(verdict(), matchWrap(10))
             addView(voice(Warden.SURRENDER), matchWrap(6))
@@ -1084,7 +1132,7 @@ class MainActivity : ComponentActivity() {
         // A floor above today's raw level was carried over from an earlier XP curve.
         val currentRawLevel = LevelSystem.levelForXp(store.xp)
         sStartLevel = saved.startLevel ?: if (store.levelFloor > currentRawLevel) store.levelFloor
-            else LevelSystem.levelForXp(sStartXp)
+            else store.levelFor(sStartXp)
         // 現在の問題が消えた場合、その回答状態は別の問題に引き継がない。
         sAnswered = saved.answered && !compact.currentDropped
         sCardRevealed = saved.cardRevealed && !sAnswered && !compact.currentDropped &&
@@ -1213,15 +1261,18 @@ class MainActivity : ComponentActivity() {
         }
         if (picked.isEmpty()) { showScreen(if (mode == 3) 2 else 1); return }
         openSession(buildItems(picked), mode)
-        if (graduationQuiz(picked.first())) sRecallId = picked.first().id
-        // One scheduled question invites recall before showing its choices, within the same set.
-        if (mode == 0 || mode == 2) sRecallId = picked.firstOrNull { q ->
-            q.type == QType.QUIZ && q in reviews.questions
-        }?.id
+        sRecallId = picked.first().takeIf(::recallFirst)?.id
         persistSession()
         showQuestion()
         content.pulse(TouchCue.PRESS)
         Sounds.play(this, Sfx.GRADUATE, volume = 0.4f, rate = 0.86f)
+    }
+
+    /** 一度正解した問題の復習は、選択肢を見る前に思い出す。間違えた次の回は、すぐ4択で確かめられる。 */
+    private fun recallFirst(q: Question): Boolean {
+        if (sMode == 1 || q.type != QType.QUIZ) return false
+        val state = store.stateFor(q.id) ?: return false
+        return state.streak > 0 && countsForProgress(q, state, ProgressStore.today())
     }
 
     private fun graduationQuiz(q: Question): Boolean {
@@ -1769,7 +1820,8 @@ class MainActivity : ComponentActivity() {
         val q = item.q
         feedback.removeAllViews()
         feedback.visibility = View.VISIBLE
-        feedback.setPadding(0, dp(8), 0, 0)
+        val short = resources.configuration.screenHeightDp < 700
+        feedback.setPadding(0, dp(if (short) 2 else 8), 0, 0)
         val headline = when {
             message != null -> message +
                 (newLevel?.let { "\nLv. $it にアップ！" } ?: "")
@@ -1780,13 +1832,20 @@ class MainActivity : ComponentActivity() {
             else -> "正解は「${item.choices[item.answerIndex]}」"
         }
         if (sLastAnswerDay == null) feedback.addView(label("更新前の採点記録です。解説は現在の内容です。", sizeSmall, look.sub))
-        feedback.addView(heading(headline, look.accent))
-        if (correct && xpGain > 0) {
-            val streak = if (sStreak >= 2) "　${sStreak}連続正解" else ""
-            feedback.addView(label("+$xpGain ポイント$streak", sizeSmall, look.sub))
-        }
+        val gained = if (correct && xpGain > 0)
+            label("+$xpGain ポイント" + if (sStreak >= 2) "　${sStreak}連続正解" else "", sizeSmall, look.sub) else null
+        if (gained == null || largeText) {
+            feedback.addView(heading(headline, look.accent))
+            gained?.let { feedback.addView(it) }
+        } else feedback.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(heading(headline, look.accent), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(gained)
+        })
         val explanation = label(q.explanation, sizeBody, look.text, bodyLeading = true)
         feedback.addView(explanation)
+        if (q.everydayUse.isNotBlank())
+            feedback.addView(label("使うとき　${q.everydayUse}", sizeSmall, look.sub, bodyLeading = true))
         if (sPractice && !correct) {
             feedback.addView(label("ホームの「思い出す練習」で、もう一度。", sizeSmall, look.sub))
         }
@@ -1795,7 +1854,9 @@ class MainActivity : ComponentActivity() {
             feedback.addView(verdict(), matchWrap(6))
             feedback.addView(voice(Warden.SURRENDER), matchWrap(6))
         } else {
-            sCurrentReaction?.let { feedback.addView(voice(it), matchWrap(6)) }
+            // 小さい画面で間違えたときは、理由と使い方を読む場所を先に取る。
+            sCurrentReaction?.takeIf { correct || !short }
+                ?.let { feedback.addView(voice(it), matchWrap(if (short) 0 else 6)) }
         }
         if (animate && !reduceMotion()) explanation.arrive(4f)
         feedback.details.visibility = View.VISIBLE
@@ -1819,25 +1880,21 @@ class MainActivity : ComponentActivity() {
                     val note = when (q.category) {
                         "マナー" -> "作法は相手や地域によって異なります。招待状や主催者の案内があれば、そちらを優先しましょう。"
                         "敬語" -> "相手との関係や、社内か社外かによって言い方が変わります。"
-                        else -> "参考　${reference.title}（該当箇所は未照合です）"
+                        else -> "参考　${reference.title}"
                     }
                     addView(label(note, sizeSmall, look.sub, bodyLeading = true), matchWrap(12))
                 } else addView(secondaryButton("${prefix}を開く　${reference.title}") {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(reference.url)))
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(this@MainActivity, "ブラウザが見つかりません", Toast.LENGTH_SHORT).show()
-                    }
+                    openPage(reference.url)
                 }, matchWrap(16))
                 val reviewNote = when {
-                    reference.reviewedOn != null -> "正答の照合日　${reference.reviewedOn}　次の点検目安　${reference.reviewDueOn}"
-                    reference.priorityReview -> "正答の照合日は未記録です。利用前に最新の資料も確かめてください。"
+                    reference.reviewedOn != null -> "${reference.reviewedOn.let { "${it.year}年${it.monthValue}月${it.dayOfMonth}日" }}に、答えを出典で確かめました。"
+                    reference.priorityReview -> "制度は変わることがあります。使う前に最新の資料も確かめてください。"
                     else -> null
                 }
                 if (reviewNote != null) addView(label(reviewNote, sizeSmall, look.sub, bodyLeading = true), matchWrap(6))
                 if (reference.reviewedOn != null && reference.needsReview(LocalDate.now()))
-                    addView(label("点検時期を迎えています。最新の資料をご確認ください。", sizeSmall, look.sub))
-                if (reference.url != null && !reference.isSource) addView(label("解説と関連資料は未照合です", sizeSmall, look.sub))
+                    addView(label("時間がたっています。最新の資料も確かめてください。", sizeSmall, look.sub))
+                if (reference.url != null && !reference.isSource) addView(label("参考の資料です。答えの出典ではありません。", sizeSmall, look.sub))
                 if (store.notebookFound) addView(pairedActions(notebookButton({
                     book.genreTip(q.category, currentLevel())
                 }, "仲間のメモ", quiet = true), quietButton("自分のページに貼る") {
@@ -1855,7 +1912,7 @@ class MainActivity : ComponentActivity() {
             sStreak = 0
         }
         sIndex++
-        sItems.getOrNull(sIndex)?.q?.let { if (graduationQuiz(it)) sRecallId = it.id }
+        sItems.getOrNull(sIndex)?.q?.let { sRecallId = it.id.takeIf { _ -> recallFirst(it) } }
         sCurrentReaction = null
         sPractice = false
         sIndependent = false
@@ -2124,19 +2181,26 @@ class MainActivity : ComponentActivity() {
 
         // Make the score and growth visible before the per-genre breakdown.
         val main = column(top = 14, bottom = 4)
+        val rest = column(top = 14, bottom = 20)
+        if (escaped) {
+            main.addView(verdict())
+            main.addView(voice("出口はあちらでございます。……二度とお越しになりませんように。"), matchWrap(6))
+            main.addView(mustKnowCount(), matchWrap(8))
+        }
         val score = if (attempted == 0) "全問スキップ" else "${attempted}問中 ${sCorrect}問正解"
         if (gentle) {
             main.addView(heading("ひとつ、持って帰ろう。", look.accent))
             recap.firstOrNull()?.let { main.addView(takeaway(it, allMissed = true), matchWrap(8)) }
-        } else main.addView(heading(score, look.accent))
+        } else (if (escaped) rest else main).addView(if (escaped) label(score, sizeBody, look.text) else heading(score, look.accent))
         val levelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         levelRow.addView(label(if (leveledUp) "レベルアップ！" else title, sizeBody, look.text),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         levelRow.addView(label("Lv. $newLevel", 20f, look.text, number = true))
-        if (!gentle || warden == Warden.DEFEATED) main.addView(levelRow)
+        val growth = if (escaped) rest else main
+        if (!gentle || warden == Warden.DEFEATED) growth.addView(levelRow)
         val bar = LevelBar(bulbs = true)
         bar.describeLevel(newLevel, approxQuestionsLeft(store.xp))
-        if (!gentle) main.addView(bar.root, matchWrap(4))
+        if (!gentle) growth.addView(bar.root, matchWrap(4))
         val summary = listOfNotNull(
             when {
                 attempted == 0 -> null
@@ -2153,26 +2217,18 @@ class MainActivity : ComponentActivity() {
                 else -> null
             }
         )
-        if (summary.isNotEmpty()) main.addView(label(summary.joinToString("　"), sizeSmall, look.sub), matchWrap(6))
-        if (escaped) {
-            main.addView(verdict(), matchWrap(6))
-            main.addView(mustKnowCount(first = true), matchWrap(8))
-            main.addView(voice("出口はあちらでございます。……二度とお越しになりませんように。"), matchWrap(6))
-        } else {
+        if (summary.isNotEmpty()) growth.addView(label(summary.joinToString("　"), sizeSmall, look.sub), matchWrap(6))
+        if (!escaped) {
             if (leveledUp && title != LevelSystem.titleForLevel(startLevel))
                 main.addView(label("園での称号：「$title」", sizeBody, look.accent))
-            val line = warden.result(sCorrect, attempted, skipped)
+            val line = warden.result(sCorrect, attempted, skipped, answerDay ?: today)
             if (line !in sReactions && (attempted == 0 || sCorrect > 0))
                 main.addView(voice(line), matchWrap(6))
-            if (warden == Warden.DEFEATED) main.addView(mustKnowCount(first = false), matchWrap(6))
+            goal(newLevel, store.allStates())?.let { main.addView(label(it, sizeBody, look.text), matchWrap(6)) }
         }
         val afterGrads = currentGradsSnapshot()
-        val rest = column(top = 14, bottom = 20)
         if (gentle) rest.addView(label(score, sizeSmall, look.sub))
-        if (store.notebookFound) {
-            if (escaped) main.addView(notebookButton({ "win" }, "仲間の最後のページを開く"), matchWrap(8))
-            else rest.addView(notebookButton(), matchWrap(6))
-        }
+        if (escaped && store.notebookFound) main.addView(notebookButton({ "win" }, "仲間の最後のページを開く"), matchWrap(8))
         // 管理人の独り言は、言葉ができたときだけ出す。「考え中」は出さない。
         // できなければ、上の台詞だけが残る。
         if (!escaped && sCorrect > 0 && skipped == 0) {
@@ -2235,7 +2291,7 @@ class MainActivity : ComponentActivity() {
             main.addView(evolutionOptions(form) { showResult() }, matchWrap(6))
             main.addView(label("「園の案内」でいつでも選べます。", sizeSmall, look.sub), matchWrap(6))
         }
-        if (!gentle) recap.firstOrNull()?.let { main.addView(takeaway(it, allMissed = false), matchWrap(10)) }
+        if (!gentle) recap.firstOrNull()?.let { growth.addView(takeaway(it, allMissed = false), matchWrap(10)) }
         if (sMode == 0 && attempted > 0 && !escaped) {
             val note = when {
                 !previous -> store.preview(today)
@@ -2459,7 +2515,7 @@ class MainActivity : ComponentActivity() {
         val byGenre = Questions.categories.map { cat -> Questions.all.filter { it.category == cat } }
         val solved = byGenre.map { qs -> qs.count { q -> states[q.id]?.let(ReviewLogic::isGraduated) == true } }
         val learning = byGenre.mapIndexed { i, qs -> qs.count { it.id in states } - solved[i] }
-        fun progress(i: Int) = "学習中 ${learning[i]}問　卒業 ${solved[i]}問"
+        fun progress(i: Int) = "覚えた ${solved[i]}問　練習中 ${learning[i]}問"
         fun ticket() = "${Questions.categories[pickedGenre]}に挑戦"
         val start = primaryButton(ticket()) { requestSession(3, Questions.categories[pickedGenre]) }
         start.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -2481,6 +2537,7 @@ class MainActivity : ComponentActivity() {
         main.addView(voice(Warden.at(level).wheel))
         val list = secondaryButton("一覧から選ぶ") {
             notice("ジャンルを選ぶ", "3回続けて正解すると卒業です。最後は選択肢を見ずに答えてから正解しよう。") { close ->
+                addView(secondaryButton("言葉で探す") { close(); showSearch() }, matchWrap(8))
                 Questions.categories.forEachIndexed { i, genre ->
                     val prefix = if (i == pickedGenre) "✓ " else ""
                     addView(choiceButton("$prefix$genre　全${byGenre[i].size}問\n${progress(i)}") {
@@ -2495,6 +2552,127 @@ class MainActivity : ComponentActivity() {
             book.genreTip(Questions.categories[pickedGenre], level)
         }, "仲間のメモ")) else list, matchWrap(12))
         setPage(HeroPage(this, hero, main, null).apply { minHero = 0.6f }, hero, start)
+    }
+
+    /** 困ったその場で引く。問題を解かなくても、答えと使い方をすぐ読める。 */
+    private fun showSearch() = notice("言葉で探す") { close ->
+        val status = label("例　香典　敷金　AED", sizeSmall, look.sub).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val results = column(side = 0)
+        val board = look
+        val field = EditText(this@MainActivity).apply {
+            hint = "調べたい言葉"
+            textSize = sizeBody
+            setTextColor(board.text)
+            setHintTextColor(board.sub)
+            typeface = type.words(board.world)
+            setSingleLine()
+            minHeight = dp(52)
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            background = solid(board.option.first, board.radius, board.option.third, board.lineWidth)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        field.doAfterTextChanged { typed ->
+            val found = QuestionSearch.find(typed.toString())
+            results.removeAllViews()
+            status.text = when {
+                typed.isNullOrBlank() -> "例　香典　敷金　AED"
+                found.isEmpty() -> "見つかりませんでした。短い言葉で試してください。"
+                found.size > QuestionSearch.LIMIT -> "${found.size}件のうち${QuestionSearch.LIMIT}件"
+                else -> "${found.size}件"
+            }
+            val place = look
+            look = board
+            found.take(QuestionSearch.LIMIT).forEach { q ->
+                results.addView(choiceButton(q.prompt) { showAnswer(q) }, matchWrap(6))
+            }
+            look = place
+        }
+        addView(field, matchWrap(8))
+        addView(status, matchWrap(4))
+        addView(results)
+        addView(quietButton("閉じる") { close() }, matchWrap(4))
+    }
+
+    private fun showAnswer(q: Question) = notice(q.category, q.prompt) { close ->
+        if (q.figure.isNotEmpty())
+            addView(SignView(this@MainActivity, q.figure), LinearLayout.LayoutParams(dp(80), dp(80)))
+        addView(heading(q.answerText, look.accent), matchWrap(6))
+        addView(label(q.explanation, sizeBody, look.text, bodyLeading = true))
+        if (q.everydayUse.isNotBlank())
+            addView(label("使うとき　${q.everydayUse}", sizeBody, look.text, bodyLeading = true), matchWrap(6))
+        val source = QuestionSources.referenceFor(q)
+        source.url?.let { url -> addView(quietButton("${if (source.isSource) "出典" else "関連資料"}を開く") { openPage(url) }) }
+        addView(quietButton("閉じる") { close() })
+    }
+
+    private fun openPage(url: String) = try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "ブラウザが見つかりません", Toast.LENGTH_SHORT).show()
+    }
+
+    // ---------- 記録の控え ----------
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val saved = try {
+            contentResolver.openOutputStream(uri, "wt")?.use { it.write(Backup.write(this).toByteArray()) } != null
+        } catch (_: IOException) { false } catch (_: SecurityException) { false }
+        tell(if (saved) "控えを保存しました" else "控えを保存できませんでした",
+            if (saved) null else "保存先を変えて、もう一度試してください。")
+    }
+
+    private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) offerRestore(uri)
+    }
+
+    private fun tell(title: String, message: String? = null) = notice(title, message) { close ->
+        addView(primaryButton("閉じる") { close() }, matchWrap(12))
+    }
+
+    private fun showBackup() = notice("記録の控え",
+        "機種を変えても続けられます。らくがきちょうに書いたことも入るので、置き場所に気をつけてください。") { close ->
+        addView(secondaryButton("控えを保存する") { close(); pickFile { saveBackup.launch(Backup.FILE_NAME) } }, matchWrap(12))
+        addView(secondaryButton("控えから戻す") { close(); pickFile { openBackup.launch(arrayOf("*/*")) } }, matchWrap(10))
+        addView(quietButton("閉じる") { close() }, matchWrap(4))
+    }
+
+    private fun pickFile(open: () -> Unit) = try { open() } catch (_: ActivityNotFoundException) {
+        tell("ファイルを選ぶ画面を開けませんでした")
+    }
+
+    internal fun offerRestore(uri: Uri) {
+        val contents = try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val bytes = ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                while (bytes.size() <= Backup.MAX_BYTES) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    bytes.write(buffer, 0, count)
+                }
+                if (bytes.size() > Backup.MAX_BYTES) null else Backup.read(bytes.toString("UTF-8"))
+            }
+        } catch (_: IOException) { null } catch (_: SecurityException) { null }
+        if (contents == null) {
+            tell("控えを読み込めませんでした", "今の記録は、そのまま残っています。")
+            return
+        }
+        notice("この控えに戻しますか？",
+            "控え　Lv.${contents.level}・覚えた必修 ${contents.remembered}問\n" +
+                "今の記録　Lv.${currentLevel()}・覚えた必修 ${MustKnow.remembered(store.allStates())}問\n今の記録は、控えの内容に置き換わります。") { close ->
+            addView(primaryButton("やめる") { close() }, matchWrap(14))
+            addView(secondaryButton("控えに置き換える") {
+                close()
+                if (Backup.restore(this@MainActivity, contents)) {
+                    showingResult = false
+                    closeOnboarding()
+                    showScreen(0)
+                    tell("記録を戻しました")
+                } else tell("記録を戻せませんでした", "今の記録は、そのまま残っています。")
+            }, matchWrap(10))
+        }
     }
 
     private fun caption(text: String) = label(text, sizeSmall, look.sub).apply {

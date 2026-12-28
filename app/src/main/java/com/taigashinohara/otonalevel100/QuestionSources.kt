@@ -29,19 +29,14 @@ object QuestionSources {
         "kanji31" to "https://kotobank.jp/word/%E9%80%B2%E6%8D%97-538441",
         "kanji49" to "https://kotobank.jp/word/%E8%A8%83%E5%A0%B1-620217",
         "sign37" to "https://www.npa.go.jp/bureau/traffic/anzen/poster/r4jitensya-helmet_leaflet.pdf#page=2",
-        "society40" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1120.htm",
         "digital3" to "https://www.ipa.go.jp/security/10threats/eid2eo0000005231-att/kaisetsu_2025_kojin.pdf#page=33",
-        "digital13" to "https://www.ipa.go.jp/security/anshin/attention/2023/mgdayori20230411.html",
         "safety6" to "https://www.mlit.go.jp/river/risk_communication/about_flood01.html",
         "proverb20" to "https://www.bunka.go.jp/seisaku/kokugo_nihongo/kokugo_shisaku/kotoba_shokudo/pdf/kotoba_1.pdf#page=4",
         "health7" to "https://ganjoho.jp/public/pre_scr/screening/stomach.html",
-        "health20" to "https://www.gov-online.go.jp/article/201603/entry-8034.html",
         "geo19" to "https://www.jreast.co.jp/kippu/03.html",
         "life2" to "https://www.caa.go.jp/policies/policy/local_cooperation/local_consumer_administration/meeting_001/2026/assets/local_cooperation_cms204_260430_14.pdf#page=22",
         "life18" to "https://www.tfd.metro.tokyo.lg.jp/content/000012117.pdf#page=17",
-        "life20" to "https://www.mlit.go.jp/common/001016470.pdf#page=18",
         "biz1" to "https://www.nagoya-cu.ac.jp/media/guidelines_04_mail_2023.pdf#page=4",
-        "biz4" to "https://www.moj.go.jp/content/001458000.pdf#page=47",
         "biz5" to "https://biz.moneyforward.com/invoice/basic/62545/",
         "num13" to "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shohi/6371.htm",
         "num15" to "https://www.sfkoutori.or.jp/ippansoudanjirei/%E5%BE%92%E6%AD%A9%E6%89%80%E8%A6%81%E6%99%82%E9%96%93%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/",
@@ -74,7 +69,6 @@ object QuestionSources {
         "food12" to "https://www.mhlw.go.jp/content/11135000/000708827.pdf#page=28",
         "food14" to "https://www.maff.go.jp/j/seisan/tokusan/cha/attach/pdf/tea_life-1.pdf#page=1",
         "law2" to "https://www.no-trouble.caa.go.jp/qa/advertising.html",
-        "law5" to "https://www.caa.go.jp/publication/pamphlet/assets/consumer_transaction_cms201_260201_01.pdf#page=3",
         "law8" to "https://www.mlit.go.jp/jutakukentiku/house/teishaku/111215-4.htm",
         "law13" to "https://www.check-roudou.mhlw.go.jp/qa/roudousya/kaiko/q4.html",
         "law14" to "https://www.post.japanpost.jp/question/75.html",
@@ -87,11 +81,9 @@ object QuestionSources {
         "health18" to "https://www.mhlw.go.jp/topics/bukyoku/iyaku/d_health/dl/2013_panf.pdf#page=4",
         "life5" to "https://www.nite.go.jp/data/000155484.pdf#page=4",
         "life11" to "https://www.env.go.jp/guide/info/ecojin/eye/20230301.html",
-        "digital11" to "https://www.faq.kokusen.go.jp/faq/show/1608?site_domain=default",
         "biz12" to "https://www.invoice-kohyo.nta.go.jp/about-toroku/",
         "biz15" to "https://www.nta.go.jp/law/joho-zeikaishaku/sonota/jirei/pdf/0024005-113_r603.pdf#page=34",
         "seijin4" to "https://www.moj.go.jp/MINJI/minji07_00238",
-        "health17" to "https://www.mhlw.go.jp/kokoro/parent/consultation/window/window_01.html",
         "safety16" to "https://www.gov-online.go.jp/tokusyu/bousai/preparation.html",
         "sci17" to "https://www.jma.go.jp/jma/press/2604/30a/happyo_kijun_20260430_2.pdf",
         "sign16" to "https://www.npa.go.jp/bureau/traffic/insyu/info.html",
@@ -172,7 +164,7 @@ object QuestionSources {
         source("https://www.kikkoman.co.jp/homecook/basic/measure/tools.html",
             "num1", "num2", "num3", "num4")
         source("https://www.skr.mlit.go.jp/road/hyousiki/h_annai/roadsign/files/dourohyousikiichiran.pdf",
-            "sign1", "sign3", "sign5", "sign6", "sign23", "sign60")
+            "sign1", "sign6", "sign23")
         source("https://www.umk.co.jp/udoki/20210417.html",
             "manner4", "manner12", "manner54")
         source("https://www.bunka.go.jp/seisaku/kokugo_nihongo/kokugo_shisaku/hinto/pdf/94222601_03.pdf#page=2",
@@ -188,7 +180,7 @@ object QuestionSources {
         source("https://www.nenkin.go.jp/tokusetsu/tekiyokakudai_kojin.files/seidoannai_merit.pdf#page=1",
             "society8", "society50")
         source("https://www.nta.go.jp/taxes/shiraberu/taxanswer/hotei/7411.htm",
-            "society11", "society44")
+            "society44")
         source("https://www.nite.go.jp/data/000152838.pdf#page=3",
             "life4", "life8")
         source("https://www.caa.go.jp/policies/policy/representation/household_goods/guide/wash_02.html",
@@ -232,7 +224,7 @@ object QuestionSources {
     private data class Review(val title: String, val url: String, val date: LocalDate)
 
     private val reviews = buildMap<String, Review> {
-        val date = LocalDate.of(2026, 12, 27)
+        var date = LocalDate.of(2026, 12, 27)
         fun record(title: String, url: String, vararg ids: String) {
             for (id in ids) check(put(id, Review(title, url, date)) == null) { id }
         }
@@ -311,6 +303,256 @@ object QuestionSources {
             "https://www.fsa.go.jp/policy/nisa2/know/index.html", "econ13")
         record("金融庁「資産形成の基本」",
             "https://www.fsa.go.jp/policy/nisa2/knowledge/basic/index.html", "econ20")
+
+        // 必修を1問ずつ、答えの根拠になる一文と照合した日。
+        date = LocalDate.of(2026, 12, 28)
+        law("sign12", "道路交通法", "335AC0000000105", "33")
+        law("law1", "民法", "129AC0000000089", "522")
+        law("law3", "民法", "129AC0000000089", "622_2")
+        law("law4", "民法", "129AC0000000089", "454")
+        record("警察庁「交通の方法に関する教則」付表",
+            "https://www.npa.go.jp/bureau/traffic/20261106kyousoku.pdf", "sign3", "sign5")
+        record("SOMPOダイレクト「道路標識の種類と意味」",
+            "https://www.sompo-direct.co.jp/otona/oshiete/car/road-sign.html", "sign60")
+        record("マネーフォワード「年末調整と医療費控除」",
+            "https://biz.moneyforward.com/payroll/basic/year-end-tax-adjustment-medical-deduction", "society40")
+        record("国民生活センター「画面共有はしない」",
+            "https://www.kokusen.go.jp/news/data/n-20251118_1.html", "digital13")
+        record("文化庁「敬語の指針」",
+            "https://www.bunka.go.jp/seisaku/bunkashingikai/sokai/sokai_6/pdf/keigo_tousin.pdf",
+            "keigo1", "keigo3", "keigo4", "keigo7", "keigo9", "keigo18",
+            "keigo19", "keigo23", "keigo51")
+        record("文化庁「ねぎらいの言葉」",
+            "https://www.bunka.go.jp/seisaku/kokugo_nihongo/kokugo_shisaku/hinto/pdf/94222601_03.pdf#page=2",
+            "keigo2")
+        record("文部科学省",
+            "https://www.mext.go.jp/content/20260721-mxt_syogai01-000046290_2.pdf#page=129",
+            "keigo14")
+        record("楽天カード「ご自愛ください」の意味と使い方",
+            "https://www.rakuten-card.co.jp/minna-money/topic/article_2304_00046/",
+            "keigo15")
+        record("京都労働局",
+            "https://jsite.mhlw.go.jp/kyoto-roudoukyoku/content/contents/002318258.pdf#page=11",
+            "keigo53")
+        record("日本郵便",
+            "https://www.post.japanpost.jp/enjoy/culture/howto/navi/mame_dear.html",
+            "keigo55")
+        record("三越伊勢丹",
+            "https://www.mistore.jp/miguide/manner/chouji/index01.html",
+            "manner2", "manner25")
+        record("日本電信電話ユーザ協会「ビジネスマナーの基本」",
+            "https://www.pi.jtua.or.jp/aichi/wp-content/uploads/sites/4/2022/03/98083b5d99f66996637b6425e31ed777.pdf#page=4",
+            "manner3")
+        record("結婚スタイルマガジン「結婚式の服装」",
+            "https://www.niwaka.com/ksm/radio/wedding/guest-manners/on-the-day/20/",
+            "manner7")
+        record("テレビ宮崎「新社会人必見！マナー講座」",
+            "https://www.umk.co.jp/udoki/20210417.html",
+            "manner12", "manner54")
+        record("三越伊勢丹「祝儀・不祝儀の正しいマナーガイド」",
+            "https://www.mistore.jp/gifts/knowledge/goshugi",
+            "manner15")
+        record("結婚スタイルマガジン「結婚式祝辞」",
+            "https://www.niwaka.com/ksm/radio/wedding/guest-speach/friends/10/",
+            "manner18")
+        record("公益社「弔問のマナー」",
+            "https://www.koekisha.co.jp/chiebukuro/choumon/",
+            "manner20")
+        record("三越伊勢丹",
+            "https://www.mistore.jp/gifts/knowledge/goshugi",
+            "manner21", "manner22")
+        record("三越伊勢丹「お通夜・お葬式のマナーガイド」",
+            "https://www.mistore.jp/gifts/choji/funeral_manner",
+            "manner24")
+        record("三越伊勢丹「手土産のマナー」",
+            "https://www.mistore.jp/moodmarkgift/?p=17980",
+            "manner32")
+        record("杉田エース「玄関で靴を脱ぐ時のマナー」",
+            "https://www.sugita-ace.co.jp/column/2013/entry687.html",
+            "manner58")
+        record("コトバンク「月極」",
+            "https://kotobank.jp/word/%E6%9C%88%E6%A5%B5-2063148",
+            "kanji1")
+        record("デジタル大辞泉「早急」",
+            "https://kotobank.jp/word/%E6%97%A9%E6%80%A5-510980",
+            "kanji3")
+        record("デジタル大辞泉「相殺」",
+            "https://kotobank.jp/word/%E7%9B%B8%E6%AE%BA-89348",
+            "kanji5")
+        record("国土交通省「押印等の趣旨や定義等」",
+            "https://www.mlit.go.jp/common/001461086.pdf#page=7",
+            "kanji10")
+        record("コトバンク「進捗」",
+            "https://kotobank.jp/word/%E9%80%B2%E6%8D%97-538441",
+            "kanji31")
+        record("コトバンク",
+            "https://kotobank.jp/word/%E8%80%81%E8%88%97-522456",
+            "kanji40")
+        record("コトバンク「訃報」",
+            "https://kotobank.jp/word/%E8%A8%83%E5%A0%B1-620217",
+            "kanji49")
+        record("警察庁「横断歩道は歩行者優先です」",
+            "https://www.npa.go.jp/bureau/traffic/oudanhodou/info.html",
+            "sign19")
+        record("警察庁「自転車安全利用五則」",
+            "https://www.npa.go.jp/bureau/traffic/anzen/poster/r4jitensya-helmet_leaflet.pdf#page=2",
+            "sign37")
+        record("警察庁「生活道路の法定速度」",
+            "https://www.npa.go.jp/bureau/traffic/seikatsudouro/seikatsudoro.html",
+            "sign55")
+        record("国税庁",
+            "https://www.nta.go.jp/taxes/shiraberu/taxanswer/gensen/2502.htm",
+            "society1")
+        record("国税庁",
+            "https://www.nta.go.jp/publication/pamph/koho/kurashi/html/02_1.htm",
+            "society4")
+        record("国税庁「確定申告を忘れたとき」",
+            "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2024.htm",
+            "society5")
+        record("日本年金機構",
+            "https://www.nenkin.go.jp/tokusetsu/tekiyokakudai_kojin.files/seidoannai_merit.pdf#page=1",
+            "society8")
+        record("厚生労働省・ハローワーク",
+            "https://www.hellowork.mhlw.go.jp/insurance/insurance_guide.html",
+            "society9")
+        record("国税庁「給与所得の源泉徴収票」の書き方",
+            "https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/hotei/pdf/r08/kisai_chousho01.pdf",
+            "society11")
+        record("厚生労働省",
+            "https://www.hellowork.mhlw.go.jp/enterprise/laborlaw.html",
+            "society27")
+        record("マイナポータル",
+            "https://myna.go.jp/html/moving_oss_procedure_list.html",
+            "society30")
+        record("厚生労働省",
+            "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudoukijun/roudouzikan/index.html",
+            "society51")
+        record("IPA「情報セキュリティ10大脅威2026 個人編ハンドブック」",
+            "https://www.ipa.go.jp/security/10threats/omgdg50000008fi8-att/setsumei_2026_kojin.pdf#page=7",
+            "digital1", "digital2")
+        record("IPA「情報セキュリティ10大脅威」個人編",
+            "https://www.ipa.go.jp/security/10threats/eid2eo0000005231-att/kaisetsu_2025_kojin.pdf#page=33",
+            "digital3")
+        record("警察庁「フィッシング対策」",
+            "https://www.npa.go.jp/bureau/cyber/countermeasures/phishing.html",
+            "digital5", "digital6")
+        record("IPA「ワンクリック請求の手口と対処」",
+            "https://www.ipa.go.jp/security/anshin/attention/2022/mgdayori20220706.html",
+            "digital11")
+        record("消防庁「119番緊急通報」",
+            "https://www.fdma.go.jp/mission/enrichment/kyukyumusen_kinkyutuhou/119.html",
+            "safety1")
+        record("消防庁「救急安心センター事業」",
+            "https://www.fdma.go.jp/mission/enrichment/appropriate/appropriate007.html",
+            "safety3")
+        record("国土交通省「水災害リスク」",
+            "https://www.mlit.go.jp/river/risk_communication/about_flood01.html",
+            "safety6")
+        record("農林水産省「災害時のために、備えていますか？」",
+            "https://www.maff.go.jp/j/syokuiku/plan/4_plan/togo/html/part8.html",
+            "safety7")
+        record("消防庁「防災に関する質問」",
+            "https://www.fdma.go.jp/about/question/cat3/",
+            "safety8")
+        record("気象庁「津波から身を守るために」",
+            "https://www.jma.go.jp/jma/kishou/know/jishin/tsunami_bosai/",
+            "safety10")
+        record("国土交通省「道路の冠水対策」",
+            "https://www.mlit.go.jp/road/road_fr4_000208.html",
+            "safety11")
+        record("消防庁「応急手当WEB講習 AED」",
+            "https://www.fdma.go.jp/relocation/kyukyukikaku/oukyu/05kobetsu/01/05_01_20.html",
+            "safety13")
+        record("防災庁「避難情報と居住者等がとるべき行動等」",
+            "https://www.bousai.go.jp/oukyu/hinanjouhou/r3_hinanjouhou_guideline/pdf/hinan_guideline_3.pdf",
+            "safety20")
+        record("消費者庁「食品期限表示の設定のためのガイドライン」",
+            "https://www.caa.go.jp/policies/policy/food_labeling/food_labeling_act/assets/food_labeling_cms201_260401_30.pdf#page=33",
+            "food1")
+        record("厚生労働省",
+            "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/shokuhin/syokuchu/01_00008.html",
+            "food2")
+        record("全国焼肉協会「焼肉店向け衛生管理のための手引書」",
+            "https://www.mhlw.go.jp/content/11135000/000708827.pdf#page=28",
+            "food12")
+        record("文化庁「役不足」",
+            "https://www.bunka.go.jp/seisaku/kokugo_nihongo/kokugo_shisaku/kotoba_shokudo/pdf/kotoba_1.pdf#page=4",
+            "proverb20")
+        record("厚生労働省「お薬手帳について」",
+            "https://www.mhlw.go.jp/content/12002000/001700435.pdf",
+            "health1")
+        record("国立がん研究センター「胃がん検診について」",
+            "https://ganjoho.jp/public/pre_scr/screening/stomach.html",
+            "health7")
+        record("厚生労働省「熱中症が疑われる人を見かけたら」",
+            "https://www.mhlw.go.jp/seisakunitsuite/bunya/kenkou_iryou/kenkou/nettyuu/nettyuu_taisaku/happen.html",
+            "health8")
+        record("厚生労働省「こころの相談の窓口について」",
+            "https://www.mhlw.go.jp/kokoro/youth/consultation/window/index.html",
+            "health17")
+        record("厚生労働省・日本薬剤師会「薬の知識」",
+            "https://www.mhlw.go.jp/topics/bukyoku/iyaku/d_health/dl/2013_panf.pdf#page=4",
+            "health18")
+        record("厚生労働省「紹介状なしの受診と特別の料金」",
+            "https://www.mhlw.go.jp/content/12400000/000963828.pdf",
+            "health20")
+        record("JR東日本「きっぷの組合せ」",
+            "https://www.jreast.co.jp/kippu/03.html",
+            "geo19")
+        record("国民生活センター「塩素系洗浄剤」",
+            "https://www.caa.go.jp/policies/policy/local_cooperation/local_consumer_administration/meeting_001/2026/assets/local_cooperation_cms204_260430_14.pdf#page=22",
+            "life2")
+        record("NITE「配線器具の火災事故」",
+            "https://www.nite.go.jp/data/000152838.pdf#page=3",
+            "life8")
+        record("環境省「リチウム蓄電池火災防止」",
+            "https://www.env.go.jp/guide/info/ecojin/eye/20230301.html",
+            "life11")
+        record("東京消防庁「火災事例」",
+            "https://www.tfd.metro.tokyo.lg.jp/content/000012117.pdf#page=17",
+            "life18")
+        record("国土交通省「原状回復ガイドラインの参考資料」",
+            "https://www.mlit.go.jp/jutakukentiku/house/content/001611293.pdf",
+            "life20")
+        record("消費者庁「通信販売広告Q＆A」",
+            "https://www.no-trouble.caa.go.jp/qa/advertising.html",
+            "law2")
+        record("消費者庁「一方的に送り付けられた商品」",
+            "https://www.caa.go.jp/policies/policy/consumer_transaction/amendment/2021/notice/index.html",
+            "law5")
+        record("消費者庁",
+            "https://www.caa.go.jp/policies/policy/local_cooperation/local_consumer_administration/hotline/",
+            "law20")
+        record("気象庁「天気予報・天気図について」",
+            "https://www.jma.go.jp/jma/kishou/know/faq/faq4.html",
+            "sci1")
+        record("名古屋市立大学「システムガイド」",
+            "https://www.nagoya-cu.ac.jp/media/guidelines_04_mail_2023.pdf#page=4",
+            "biz1")
+        record("ライフハッカー「ミスをしたときの報告」",
+            "https://www.lifehacker.jp/article/2503-business-manners-newemployee-recovering-from-mistakes/",
+            "biz4")
+        record("マネーフォワード「注文書の支払条件」",
+            "https://biz.moneyforward.com/invoice/basic/62545/",
+            "biz5")
+        record("国税庁「端数計算」",
+            "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shohi/6371.htm",
+            "num13")
+        record("首都圏不動産公正取引協議会「徒歩所要時間について」",
+            "https://www.sfkoutori.or.jp/ippansoudanjirei/%E5%BE%92%E6%AD%A9%E6%89%80%E8%A6%81%E6%99%82%E9%96%93%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/",
+            "num15")
+        record("野村證券「インフレ」",
+            "https://www.nomura.co.jp/fin-wing/glossary/inflation/index.html",
+            "econ1")
+        record("日本銀行「円高、円安とは何ですか？」",
+            "https://www.boj.or.jp/about/education/oshiete/intl/g18.htm",
+            "econ2")
+        record("金融庁「預金保険制度」",
+            "https://www.fsa.go.jp/policy/payoff/",
+            "econ7")
+        record("コトバンク「エビデンス」",
+            "https://kotobank.jp/word/%E3%81%88%E3%81%B3%E3%81%A7%E3%82%93%E3%81%99-3145292",
+            "kata8")
     }
 
     internal val reviewedIds: Set<String> get() = reviews.keys

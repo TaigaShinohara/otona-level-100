@@ -475,7 +475,7 @@ class QuestionsTest {
         assertEquals(listOf(set[1], set[3], set[4], set[0]), learningRecap(set, "10-00".toCharArray()))
         assertEquals(listOf(set[2], set[3]), learningRecap(set, "--11-".toCharArray()))
         assertTrue(learningRecap(set, "-----".toCharArray()).isEmpty())
-        assertEquals("申し上げる", Questions.byId("keigo3")!!.answerText)
+        assertEquals("申し上げます", Questions.byId("keigo3")!!.answerText)
     }
 
     @Test fun choicesAndExplanationsCoverTheEntirePool() {

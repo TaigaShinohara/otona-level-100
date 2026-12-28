@@ -53,8 +53,13 @@ class UiVerificationTest {
 
     private val tabLabels = setOf("ホーム", "復習", "カテゴリ")
 
+    /** 出口が開くまでに要る必修を、[except] を除いて [count] 問ぶん卒業させておく。 */
+    private fun learnMust(store: ProgressStore, count: Int, except: String) = MustKnow.ids.filter { it != except }.take(count)
+        .forEach { store.saveState(it, ReviewLogic.State(3, ProgressStore.today() + 9, 3)) }
+
     @Test fun defeatingTheWardenSurvivesRestartAndChangesService() {
         val a = launchWithQuestion("keigo1", LevelSystem.totalXpToMax() - 10, 99, 99)
+        learnMust(ProgressStore(a), MustKnow.EXIT, except = "keigo1")
         val q = requireNotNull(Questions.byId("keigo1"))
         click(a, q.choices[q.answerIndex])
         assertTrue(texts(a).contains(Warden.VERDICT))
@@ -78,7 +83,8 @@ class UiVerificationTest {
         capture(b, "warden-wheel")
     }
 
-    @Test fun adultMissCannotRevokeStatusOrReplayEnding() {
+    @Test @Config(sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
+    fun adultMissCannotRevokeStatusOrReplayEnding() {
         val a = launchWithQuestion("keigo1", floor = 100, startLevel = 100)
         val q = requireNotNull(Questions.byId("keigo1"))
         click(a, q.choices[(q.answerIndex + 1) % q.choices.size])
@@ -89,7 +95,8 @@ class UiVerificationTest {
         assertEquals(100, ProgressStore(a).levelFloor)
     }
 
-    @Test fun shelfMapsEveryBottleEvenWhenHeightConstrained() {
+    @Test @Config(sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
+    fun shelfMapsEveryBottleEvenWhenHeightConstrained() {
         val a = launch()
         val shelf = allViews(a.window.decorView).filterIsInstance<BottleShelf>().single()
         for (height in listOf(100, 320)) {
@@ -249,10 +256,10 @@ class UiVerificationTest {
         store.saveState("keigo2", ReviewLogic.State(2, day + 1, 2))
         store.saveState("keigo3", ReviewLogic.State(3, day + 5, 3))
         click(a, "ホーム")
-        assertNoCollapse(a, "学習中 2問　卒業 1問")
+        assertNoCollapse(a, "覚えた 1問　練習中 2問")
         capture(a, "learning-shelf")
         click(a, "カテゴリ")
-        assertNoCollapse(a, "学習中 2問", "卒業 1問")
+        assertNoCollapse(a, "練習中 2問", "覚えた 1問")
         capture(a, "learning-wheel")
         click(a, "復習")
         assertNoCollapse(a, "明日の正解で卒業できる問題が1問", "加点なし・卒業に影響なし")
@@ -359,7 +366,8 @@ class UiVerificationTest {
         capture(screen, "first-perfect")
     }
 
-    @Test fun firstAllMissShowsOneFriendTicketAndNoRepeatedTauntEvenAfterRestore() {
+    @Test @Config(sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
+    fun firstAllMissShowsOneFriendTicketAndNoRepeatedTauntEvenAfterRestore() {
         val a = launchWithQuestion("keigo2")
         val store = ProgressStore(a)
         val ids = listOf("keigo2", "manner9", "keigo53", "keigo1", "manner5")
@@ -405,7 +413,8 @@ class UiVerificationTest {
         click(a, "復習")
         assertTrue(texts(a).any { it.contains("卒業できる問題が1問") })
         click(a, "2問を復習する")
-        click(a, "4択を見る")
+        // 前の回に間違えた問題は、思い出す手順を挟まずに4択で確かめる。
+        assertEquals(null, findButton(a, "4択を見る"))
         click(a, "貿易黒字")
         assertTrue(texts(a).any { it.contains("今度は思い出せた") })
         click(a, "次へ")
@@ -738,21 +747,96 @@ class UiVerificationTest {
         assertNotNull(findButton(next, "ホームへ戻る"))
     }
 
+    @Test fun levelNinetyNineTellsWhatIsStillNeeded() {
+        val a = launchWithQuestion("econ4", xp = LevelSystem.totalXpToMax(), startLevel = 99)
+        val store = ProgressStore(a)
+        learnMust(store, 70, except = "econ4")
+        store.evolutionPath = OwlGrowth.PATH_CUTE
+        click(a, Questions.byId("econ4")!!.answerText)
+        click(a, "結果を見る")
+        assertEquals(99, store.levelFloor)
+        assertNoCollapse(a, "出口まで、覚える必修はあと10問")
+        click(a, "ホームへ戻る")
+        assertNoCollapse(a, "出口まで、覚える必修はあと10問")
+        capture(a, "exit-waiting")
+        click(a, "園の案内")
+        assertTrue(allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+            .filterIsInstance<TextView>().any { it.text.toString() == "覚えた必修　70 / 100問" })
+    }
+
+    @Test fun longAbsenceIsWelcomedWithoutBlame() {
+        val a = launch()
+        val store = ProgressStore(a)
+        store.totalAnswered = 20
+        store.sessionsDone = 4
+        store.saveState("keigo1", ReviewLogic.State(1, ProgressStore.today() - 6, 1))
+        store.lastDailyDay = ProgressStore.today() - 7
+        click(a, "ホーム")
+        assertNoCollapse(a, "おかえり！ レベルも記録も、そのままだよ")
+        capture(a, "welcome-back")
+    }
+
+    @Test fun answerScreenShowsReasonAndUseWithoutAnotherTap() {
+        val q = Questions.byId("keigo9")!!
+        val a = launchWithQuestion("keigo9")
+        click(a, q.choices.first { it != q.answerText })
+        assertNoCollapse(a, q.explanation, q.everydayUse)
+    }
+
+    @Test fun wordSearchOpensAnAnswerWithinThreeTaps() {
+        val a = launch()
+        click(a, "カテゴリ")
+        click(a, "一覧から選ぶ")
+        pressInNotice("言葉で探す")
+        settle(a)
+        val board = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView
+        allViews(board).filterIsInstance<android.widget.EditText>().single().setText("香典")
+        settle(a)
+        capture(a, "word-search")
+        val q = Questions.byId("manner2")!!
+        allViews(board).filterIsInstance<Button>().single { it.text.toString() == q.prompt }.performClick()
+        settle(a)
+        val shown = allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+            .filterIsInstance<TextView>().map { it.text.toString() }
+        assertTrue(q.answerText in shown && shown.any { q.everydayUse in it })
+        assertEquals(null, ProgressStore(a).stateFor(q.id))
+    }
+
+    @Test fun brokenBackupFileKeepsTheRecordAndGoodOneReplacesIt() {
+        val a = launch()
+        val store = ProgressStore(a)
+        store.xp = 500
+        val good = Backup.write(a)
+        store.xp = 900
+        val file = java.io.File(a.cacheDir, "backup.json")
+        val uri = android.net.Uri.fromFile(file)
+        file.writeText(good.dropLast(9))
+        a.offerRestore(uri)
+        pressInNotice("閉じる")
+        assertEquals(900, store.xp)
+        file.writeText(good)
+        a.offerRestore(uri)
+        pressInNotice("やめる")
+        assertEquals(900, store.xp)
+        a.offerRestore(uri)
+        pressInNotice("控えに置き換える")
+        assertEquals(500, store.xp)
+    }
+
     @Test fun reachingLevelHundredShowsHowManyMustKnowQuestionsWereLearned() {
         val a = launchWithQuestion("keigo2", xp = LevelSystem.totalXpToMax() - 1, startLevel = 99)
         val store = ProgressStore(a)
-        MustKnow.ids.filter { it != "keigo2" }.take(40)
-            .forEach { store.saveState(it, ReviewLogic.State(3, ProgressStore.today() + 9, 3)) }
+        learnMust(store, 85, except = "keigo2")
         store.saveState("manner8", ReviewLogic.State(3, ProgressStore.today() + 9, 3))
         click(a, Questions.byId("keigo2")!!.answerText)
         click(a, "結果を見る")
-        assertNoCollapse(a, "必修100問中　40問を覚えた", "残りは、これからの日課で。")
+        assertNoCollapse(a, "必修100問中　85問を覚えた", "残りは、これからの日課で。")
         capture(a, "adult-learned")
         a.finish()
         val b = launchWithQuestion("econ4", xp = LevelSystem.totalXpToMax(), startLevel = 100)
         click(b, Questions.byId("econ4")!!.answerText)
         click(b, "結果を見る")
-        assertNoCollapse(b, "覚えた必修　40 / 100問")
+        assertNoCollapse(b, "次の目標　必修をあと15問覚える")
         capture(b, "adult-later-result")
     }
 
@@ -1182,10 +1266,11 @@ class UiVerificationTest {
     }
 
     @Test
+    @Config(sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
     fun shelfOpensTheCategoryPickerWithoutStartingASet() {
         val activity = launch()
         val shelf = allViews(activity.window.decorView).single {
-            it.contentDescription?.toString() == "通常問題の進み具合。学習中 0問　卒業 0問。カテゴリを開く"
+            it.contentDescription?.toString() == "覚えた 0問　練習中 0問。カテゴリを開く"
         }
         assertTrue(shelf.isFocusable && shelf.performClick())
         settle(activity)
@@ -1323,7 +1408,7 @@ class UiVerificationTest {
         assertButtonFullyVisible(a, "一覧から選ぶ")
         click(a, "一覧から選ぶ")
         val rows = allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
-            .filterIsInstance<Button>().filter { it.text.contains("学習中") && it.text.contains("卒業") }
+            .filterIsInstance<Button>().filter { it.text.contains("練習中") && it.text.contains("覚えた") }
         assertEquals(Questions.categories.size, rows.size)
         assertTrue(rows.all { it.minHeight >= 48 * a.resources.displayMetrics.density })
         pressInNotice(rows.single { it.text.contains("地理・旅") }.text.toString())
@@ -1427,7 +1512,7 @@ class UiVerificationTest {
             click(home, "復習")
             assertTrue("help disappeared on the second visit", texts(home).any { it.contains("3回続けて正解すると卒業") })
             click(home, "カテゴリ")
-            assertTrue(texts(home).any { it == "学習中 0問" })
+            assertTrue(texts(home).any { it == "練習中 0問" })
             capture(home, "beginner-categories-font13")
             click(home, "ホーム")
             click(home, "今日の5問をはじめる")
