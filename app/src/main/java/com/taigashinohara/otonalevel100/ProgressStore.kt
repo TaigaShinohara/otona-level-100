@@ -307,7 +307,9 @@ class ProgressStore(context: Context) {
         val currentReaction: String? = null,
         val recallId: String? = null,
         val practice: Boolean = false,
-        val independent: Boolean = false
+        val independent: Boolean = false,
+        /** 終えたとき、その日の日課がもう済んでいたセット。 */
+        val extra: Boolean = false
     )
 
     // Older installs recorded daily sets only. Never estimate unrecorded sets.
@@ -357,7 +359,7 @@ class ProgressStore(context: Context) {
             .putString("s_reaction", s.currentReaction)
             .putString("s_recall", s.recallId)
             .putBoolean("s_practice", s.practice)
-            .putBoolean("s_independent", s.independent)
+            .putBoolean("s_independent", s.independent).putBoolean("s_extra", s.extra)
             .putBoolean("s_answered", s.answered).putInt("s_chosen", s.chosen)
             .putBoolean("s_counted", s.counted)
             .putString("s_startGrads", s.startGrads.joinToString(","))
@@ -396,13 +398,14 @@ class ProgressStore(context: Context) {
             prefs.getString("s_reaction", null),
             prefs.getString("s_recall", null),
             prefs.getBoolean("s_practice", false),
-            prefs.getBoolean("s_independent", false)
+            prefs.getBoolean("s_independent", false),
+            prefs.getBoolean("s_extra", false)
         )
     }
 
     fun clearSession() {
         prefs.edit()
-            .remove("s_answer_day").remove("s_reactions").remove("s_reaction").remove("s_recall").remove("s_practice").remove("s_independent")
+            .remove("s_answer_day").remove("s_reactions").remove("s_reaction").remove("s_recall").remove("s_practice").remove("s_independent").remove("s_extra")
             .remove("s_items").remove("s_index").remove("s_correct").remove("s_xp")
             .remove("s_streak").remove("s_startXp").remove("s_mode")
             .remove("s_cardRevealed").remove("s_answered").remove("s_chosen").remove("s_counted")

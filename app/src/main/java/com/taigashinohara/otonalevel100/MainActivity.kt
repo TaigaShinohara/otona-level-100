@@ -19,6 +19,7 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.view.Gravity
@@ -166,6 +167,8 @@ class MainActivity : ComponentActivity() {
         const val WORRY_SETS = 14
         /** 久しぶりの人を迎える日数。 */
         const val LONG_AWAY = 7
+        /** 「次へ」と同じ位置に「とばす」が出る。続けて押した2回目を受け付けない時間。 */
+        const val SKIP_GUARD_MS = 500L
     }
 
     // ---------- Look: four worlds, one per place (ART_DIRECTION v3.0) ----------
@@ -264,6 +267,8 @@ class MainActivity : ComponentActivity() {
     private var sRecallId: String? = null
     private var sIndependent = false
     private var sPractice = false
+    private var sExtra = false
+    private var sShownAt = -SKIP_GUARD_MS
     // Result-screen growth (v0.17.0): per-item correctness and the
     // per-category graduated counts as they were when the session started.
     private var sResults = CharArray(0)
@@ -674,7 +679,16 @@ class MainActivity : ComponentActivity() {
         val main = column(top = 14, bottom = 12)
         val warden = Warden.at(level)
         val firstVisit = store.totalAnswered == 0 && level == 1 && saved == null
-        main.addView(heading(if (firstVisit) Warden.WELCOME else warden.title).apply {
+        val extra = saved?.takeIf(::isExtra)
+        // 終えた日は、称号より先に終わったことを伝える。
+        main.addView(heading(when {
+            firstVisit -> Warden.WELCOME
+            extra != null -> "今日の日課は完了。"
+            doneToday && (saved == null || saved.counted) ->
+                // 大きな文字で「また明／日。」と割れないよう、文の切れ目で改行する。
+                if (resources.configuration.fontScale >= 1.3f) "今日はここまで。\nまた明日。" else "今日はここまで。また明日。"
+            else -> warden.title
+        }).apply {
             if (firstVisit) {
                 gravity = Gravity.CENTER_HORIZONTAL
                 breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
@@ -701,10 +715,14 @@ class MainActivity : ComponentActivity() {
                 val step = saved.positionLabel()
                 main.addView(label("全${saved.items.size}問・${saved.index + 1}問目の$step", sizeSmall, look.sub))
             }
-            actions.addView(primaryButton(resumeLabel(saved)) { resumeSavedSession() }, matchWrap(6))
-            actions.addView(quietButton(if (largeText) "新しく5問を始める" else "今日の5問を新しくはじめる") { requestSession(0) }, 0, matchWrap())
+            actions.addView(mainOrExtra(extra != null, resumeLabel(saved)) { resumeSavedSession() }, matchWrap(6))
+            actions.addView(quietButton(when {
+                largeText -> "新しく5問を始める"
+                doneToday -> "おかわりを新しくはじめる"
+                else -> "今日の5問を新しくはじめる"
+            }) { requestSession(0) }, 0, matchWrap())
         } else {
-            actions.addView(primaryButton(if (doneToday) "おかわり5問" else "今日の5問をはじめる") { requestSession(0) }, matchWrap(6))
+            actions.addView(mainOrExtra(doneToday, if (doneToday) "おかわり5問" else "今日の5問をはじめる") { requestSession(0) }, matchWrap(6))
             val shortSet = quietButton(if (doneToday) "おかわり3問" else "かるく3問") {
                 requestSession(0, size = 3)
             }.apply {
@@ -791,9 +809,11 @@ class MainActivity : ComponentActivity() {
         val courseTicket = store.dueTicket(today)
         if (learned.isNotEmpty()) {
             val daily = when {
+                extra != null && extra.answered && extra.index == extra.items.lastIndex -> "おかわり　最後の解説"
+                extra != null -> "おかわり　残り${extra.items.size - extra.index - if (extra.answered) 1 else 0}問"
                 saved != null && !saved.counted && saved.mode == 0 && saved.answered && saved.index == saved.items.lastIndex -> "日課　最後の解説"
                 saved != null && !saved.counted && saved.mode == 0 -> "日課　残り${saved.items.size - saved.index - if (saved.answered) 1 else 0}問"
-                doneToday -> "今日の日課は完了。ここからは自由時間。"
+                doneToday -> null // 見出しで伝えている。
                 else -> {
                     val count = dailySet(today, states, reviews, 5).count { it in reviews.questions }
                     val included = if (count > 0) "（復習${count}問を含む）" else ""
@@ -801,7 +821,7 @@ class MainActivity : ComponentActivity() {
                     "今日のコース　5問$included$finale"
                 }
             }
-            main.addView(label(daily, sizeSmall, look.sub))
+            daily?.let { main.addView(label(it, sizeSmall, look.sub)) }
         }
         goal(level, states)?.let { main.addView(label(it, sizeBody, look.text)) }
         if (saved != null && !saved.counted && saved.index < saved.items.size)
@@ -1066,6 +1086,10 @@ class MainActivity : ComponentActivity() {
             solid(line and 0xFFFFFF or (0x33 shl 24), look.ctaRadius, line, 2))
     }
 
+    /** 日課は塗り、終えたあとのおかわりは枠線。続けるよう急かさない。 */
+    private fun mainOrExtra(extra: Boolean, text: String, onClick: () -> Unit): Button =
+        if (extra) secondaryButton(text, onClick) else primaryButton(text, onClick)
+
     internal fun choiceFace(paint: Triple<Int, Int, Int>) = solid(paint.first, look.radius, paint.third, look.lineWidth)
 
     internal fun choiceButton(text: String, onClick: () -> Unit): Button = button(text, onClick).apply {
@@ -1107,7 +1131,7 @@ class MainActivity : ComponentActivity() {
                 sIndex, sCorrect, sXp, sStreak, sStartXp, sMode, sAnswered, sChosen, sCounted,
                 sStartGrads, sResults.concatToString(), startLevel = sStartLevel, cardRevealed = sCardRevealed,
                 lastAnswerDay = sLastAnswerDay, reactions = sReactions, currentReaction = sCurrentReaction,
-                recallId = sRecallId, practice = sPractice, independent = sIndependent
+                recallId = sRecallId, practice = sPractice, independent = sIndependent, extra = sExtra
             ), completed
         )
     }
@@ -1145,6 +1169,7 @@ class MainActivity : ComponentActivity() {
         sRecallId = saved.recallId
         sPractice = saved.practice
         sIndependent = saved.independent && !compact.currentDropped
+        sExtra = saved.extra
         // Saves from before v0.17.0 have no snapshot: fall back to "now", so
         // the growth section simply reports no delta for a resumed session.
         sStartGrads = if (saved.startGrads.size == Questions.categories.size) saved.startGrads
@@ -1156,10 +1181,16 @@ class MainActivity : ComponentActivity() {
         1 -> "くり返し練習"
         2 -> "復習"
         3 -> genre ?: "ジャンル練習"
-        else -> "今日の${size}問"
+        else -> if (dailyDone()) "おかわり${size}問" else "今日の${size}問"
     }
 
+    private fun dailyDone() = store.lastDailyDay == ProgressStore.today()
+
+    /** 日課を終えた日に続けているセット。 */
+    private fun isExtra(saved: ProgressStore.SavedSession) = !saved.counted && saved.mode == 0 && dailyDone()
+
     private fun savedName(saved: ProgressStore.SavedSession): String {
+        if (isExtra(saved)) return "おかわり"
         if (saved.mode == 0 && saved.lastAnswerDay != null && saved.lastAnswerDay != ProgressStore.today())
             return "前回の${saved.items.size}問"
         return sessionName(saved.mode, saved.items.firstOrNull()?.let { Questions.byId(it.qid)?.category }, saved.items.size)
@@ -1294,6 +1325,8 @@ class MainActivity : ComponentActivity() {
         sRecallId = null
         sPractice = false
         sIndependent = false
+        sExtra = false
+        sShownAt = -SKIP_GUARD_MS
         sStartLevel = currentLevel(sStartXp)
         sStartGrads = currentGradsSnapshot()
         sResults = CharArray(sItems.size) { '.' }
@@ -1862,6 +1895,27 @@ class MainActivity : ComponentActivity() {
         feedback.details.visibility = View.VISIBLE
     }
 
+    /** 答えを使う前の注意。解説の「詳しく見る」と「言葉で探す」で同じものを出す。 */
+    private fun LinearLayout.addSourceNotes(q: Question, reference: QuestionReference) {
+        if (reference.url == null) {
+            val note = when (q.category) {
+                "マナー" -> "作法は相手や地域によって異なります。招待状や主催者の案内があれば、そちらを優先しましょう。"
+                "敬語" -> "相手との関係や、社内か社外かによって言い方が変わります。"
+                else -> "参考　${reference.title}"
+            }
+            addView(label(note, sizeSmall, look.sub, bodyLeading = true), matchWrap(12))
+        }
+        val reviewNote = when {
+            reference.reviewedOn != null -> "${reference.reviewedOn.let { "${it.year}年${it.monthValue}月${it.dayOfMonth}日" }}に、答えを出典で確かめました。"
+            reference.priorityReview -> "制度は変わることがあります。使う前に最新の資料も確かめてください。"
+            else -> null
+        }
+        if (reviewNote != null) addView(label(reviewNote, sizeSmall, look.sub, bodyLeading = true), matchWrap(6))
+        if (reference.reviewedOn != null && reference.needsReview(LocalDate.now()))
+            addView(label("時間がたっています。最新の資料も確かめてください。", sizeSmall, look.sub))
+        if (reference.url != null && !reference.isSource) addView(label("参考の資料です。答えの出典ではありません。", sizeSmall, look.sub))
+    }
+
     // Keep both actions outside the scrolling explanation, including on session restore.
     private inner class AnswerFeedback(q: Question) : LinearLayout(this@MainActivity) {
         init {
@@ -1876,25 +1930,10 @@ class MainActivity : ComponentActivity() {
             // 解説は問題の画面で読めるので、ここでは繰り返さない。
             notice("もっと詳しく") { close ->
                 addView(applicationCards(listOf(q)), matchWrap(4))
-                if (reference.url == null) {
-                    val note = when (q.category) {
-                        "マナー" -> "作法は相手や地域によって異なります。招待状や主催者の案内があれば、そちらを優先しましょう。"
-                        "敬語" -> "相手との関係や、社内か社外かによって言い方が変わります。"
-                        else -> "参考　${reference.title}"
-                    }
-                    addView(label(note, sizeSmall, look.sub, bodyLeading = true), matchWrap(12))
-                } else addView(secondaryButton("${prefix}を開く　${reference.title}") {
-                    openPage(reference.url)
-                }, matchWrap(16))
-                val reviewNote = when {
-                    reference.reviewedOn != null -> "${reference.reviewedOn.let { "${it.year}年${it.monthValue}月${it.dayOfMonth}日" }}に、答えを出典で確かめました。"
-                    reference.priorityReview -> "制度は変わることがあります。使う前に最新の資料も確かめてください。"
-                    else -> null
+                reference.url?.let { url ->
+                    addView(secondaryButton("${prefix}を開く　${reference.title}") { openPage(url) }, matchWrap(16))
                 }
-                if (reviewNote != null) addView(label(reviewNote, sizeSmall, look.sub, bodyLeading = true), matchWrap(6))
-                if (reference.reviewedOn != null && reference.needsReview(LocalDate.now()))
-                    addView(label("時間がたっています。最新の資料も確かめてください。", sizeSmall, look.sub))
-                if (reference.url != null && !reference.isSource) addView(label("参考の資料です。答えの出典ではありません。", sizeSmall, look.sub))
+                addSourceNotes(q, reference)
                 if (store.notebookFound) addView(pairedActions(notebookButton({
                     book.genreTip(q.category, currentLevel())
                 }, "仲間のメモ", quiet = true), quietButton("自分のページに貼る") {
@@ -1906,6 +1945,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun goNext() {
+        if (!sAnswered && SystemClock.uptimeMillis() - sShownAt < SKIP_GUARD_MS) return
         content.pulse()
         if (!sAnswered) {
             sResults[sIndex] = '-'
@@ -1920,6 +1960,7 @@ class MainActivity : ComponentActivity() {
         sAnswered = false
         sChosen = -1
         persistSession()
+        sShownAt = SystemClock.uptimeMillis()
         if (sIndex < sItems.size) showQuestion() else showResult()
     }
 
@@ -2006,6 +2047,7 @@ class MainActivity : ComponentActivity() {
             scheduled.text = when {
                 fromTicket && independent -> "★ 切符にスタンプ！　ひまわり「昨日のこと、覚えてたね」"
                 independent -> "7日後から、またホームで"
+                remembered -> "ヒントで言えた。明日は、ヒントなしでもう一度。"
                 else -> "明日、ホームでもう一度"
             }
             scheduled.visibility = View.VISIBLE
@@ -2155,6 +2197,8 @@ class MainActivity : ComponentActivity() {
         if (!sCounted) {
             book.finish(sResults.concatToString(), sMode == 0)
             sCounted = true
+            // 日課の日付を書き換える前に見る。同じ日の2セット目からは、日課ではなくおかわり。
+            sExtra = sMode == 0 && sLastAnswerDay != null && store.lastDailyDay == sLastAnswerDay
             persistSession(completed = true)
         }
         enter(World.GATE)
@@ -2213,7 +2257,7 @@ class MainActivity : ComponentActivity() {
                 attempted == 0 -> null
                 answerDay == null -> "前回の記録"
                 previous -> LocalDate.ofEpochDay(answerDay).let { "${it.monthValue}月${it.dayOfMonth}日の記録" }
-                sMode == 0 -> "今日の日課　${sItems.size}問完了"
+                sMode == 0 -> (if (sExtra) "おかわり" else "今日の日課") + "　${sItems.size}問完了"
                 else -> null
             }
         )
@@ -2457,9 +2501,10 @@ class MainActivity : ComponentActivity() {
             actions.addView(primaryButton(if (due.size > count) "まず${count}問を復習する" else "${count}問を復習する") { requestSession(2) })
         } else if (weak.isEmpty()) {
             if (saved != null) {
-                actions.addView(primaryButton(resumeLabel(saved)) { resumeSavedSession() })
+                actions.addView(mainOrExtra(isExtra(saved), resumeLabel(saved)) { resumeSavedSession() })
             } else {
-                actions.addView(primaryButton(if (store.lastDailyDay == today) "おかわり5問" else "今日の5問をはじめる") {
+                val done = store.lastDailyDay == today
+                actions.addView(mainOrExtra(done, if (done) "おかわり5問" else "今日の5問をはじめる") {
                     requestSession(0)
                 })
             }
@@ -2564,8 +2609,9 @@ class MainActivity : ComponentActivity() {
         val field = EditText(this@MainActivity).apply {
             hint = "調べたい言葉"
             textSize = sizeBody
-            setTextColor(board.text)
-            setHintTextColor(board.sub)
+            // 文字は欄の色に合わせる。お知らせの地の色に合わせると、欄と同じ色になる場所がある。
+            setTextColor(board.option.second)
+            setHintTextColor(board.fieldHint)
             typeface = type.words(board.world)
             setSingleLine()
             minHeight = dp(52)
@@ -2603,6 +2649,7 @@ class MainActivity : ComponentActivity() {
         if (q.everydayUse.isNotBlank())
             addView(label("使うとき　${q.everydayUse}", sizeBody, look.text, bodyLeading = true), matchWrap(6))
         val source = QuestionSources.referenceFor(q)
+        addSourceNotes(q, source)
         source.url?.let { url -> addView(quietButton("${if (source.isSource) "出典" else "関連資料"}を開く") { openPage(url) }) }
         addView(quietButton("閉じる") { close() })
     }
