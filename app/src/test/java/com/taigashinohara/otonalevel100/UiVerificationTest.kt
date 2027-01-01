@@ -802,6 +802,124 @@ class UiVerificationTest {
         assertEquals(null, ProgressStore(a).stateFor(q.id))
     }
 
+    @Test fun searchFieldTextIsReadableAndAnswerCarriesTheCaution() {
+        val a = launch()
+        click(a, "カテゴリ")
+        click(a, "一覧から選ぶ")
+        pressInNotice("言葉で探す")
+        settle(a)
+        val board = ShadowAlertDialog.getLatestAlertDialog().window!!.decorView
+        val field = allViews(board).filterIsInstance<android.widget.EditText>().single()
+        val box = Look.of(World.WHEEL, dark = false).option.first
+        assertTrue(contrastBetween(field.currentTextColor, box) >= 4.5)
+        assertTrue(contrastBetween(androidx.core.graphics.ColorUtils.compositeColors(field.currentHintTextColor, box), box) >= 4.5)
+        val caution = "制度は変わることがあります。使う前に最新の資料も確かめてください。"
+        fun open(q: Question): List<String> {
+            field.setText(q.prompt)
+            settle(a)
+            allViews(board).filterIsInstance<Button>().first { it.text.toString() == q.prompt }.performClick()
+            settle(a)
+            return allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+                .filterIsInstance<TextView>().map { it.text.toString() }
+        }
+        val refs = Questions.all.associateWith(QuestionSources::referenceFor)
+        val unchecked = refs.entries.first { it.value.priorityReview && it.value.reviewedOn == null }.key
+        assertTrue(caution in open(unchecked))
+        capture(a, "search-caution")
+        pressInNotice("閉じる")
+        val checked = refs.entries.first { it.value.reviewedOn != null }.key
+        assertTrue(open(checked).any { "に、答えを出典で確かめました。" in it })
+        pressInNotice("閉じる")
+        val manners = refs.entries.first { it.key.category == "マナー" && it.value.url == null }.key
+        assertTrue(open(manners).any { it.startsWith("作法は相手や地域によって異なります。") })
+    }
+
+    @Test @Config(sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
+    fun finishedDayReadsAsFinishedAndExtraSetsAreNamedAsExtra() {
+        val a = launchWithQuestion("keigo1")
+        val store = ProgressStore(a)
+        click(a, Questions.byId("keigo1")!!.answerText)
+        click(a, "結果を見る")
+        assertNoCollapse(a, "今日の日課　1問完了")
+        click(a, "ホームへ戻る")
+        assertNoCollapse(a, "今日はここまで。また明日。")
+        val filled = Look.of(World.TONIC, dark = false).ctaText
+        val extra = requireNotNull(findButton(a, "おかわり5問"))
+        assertFalse(extra.currentTextColor == filled)
+        capture(a, "day-finished")
+        extra.performClick()
+        settle(a)
+        click(a, "ホーム")
+        assertNoCollapse(a, "今日の日課は完了。", "おかわり　残り5問")
+        assertFalse(texts(a).any { "日課　残り" in it || "今日の5問" in it })
+        assertFalse(findButton(a, "おかわりのつづき（1/5・問題）")!!.currentTextColor == filled)
+        capture(a, "extra-in-progress")
+        click(a, "おかわりを新しくはじめる")
+        pressInNotice("新しくおかわり5問を始める")
+        settle(a)
+        // 1問だけのおかわりを最後まで進め、作り直しても「おかわり」のまま。
+        val q = Questions.byId("keigo2")!!
+        store.saveSession(requireNotNull(store.loadSession()).copy(
+            items = listOf(ProgressStore.SavedItem(q.id, q.choices.indices.toList())), results = "."))
+        a.finish()
+        val b = launch()
+        click(b, q.answerText)
+        click(b, "結果を見る")
+        assertNoCollapse(b, "おかわり　1問完了")
+        b.finish()
+        assertNoCollapse(launch(), "おかわり　1問完了")
+    }
+
+    @Test fun nextDayDailyIsNotMistakenForAnExtraSet() {
+        val a = launchWithQuestion("keigo1")
+        ProgressStore(a).lastDailyDay = ProgressStore.today() - 1
+        click(a, Questions.byId("keigo1")!!.answerText)
+        click(a, "結果を見る")
+        assertNoCollapse(a, "今日の日課　1問完了")
+    }
+
+    @Test fun answeringAfterAHintExplainsWhyItReturnsTomorrow() {
+        val a = launch()
+        val store = ProgressStore(a)
+        val today = ProgressStore.today()
+        store.totalAnswered = 1; store.sessionsDone = 1
+        store.saveState("keigo1", ReviewLogic.State(1, today + 1, 1))
+        click(a, "ホーム")
+        click(a, "思い出す練習")
+        fun shownTexts() = allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+            .filterIsInstance<TextView>().filter { shown(it) }.map { it.text.toString() }
+        fun press(text: String) {
+            allViews(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView)
+                .first { it is Button && it.text.toString() == text && shown(it) }.performClick()
+            settle(a)
+        }
+        press("ヒント"); press("答え合わせ"); press("言えた")
+        assertTrue("ヒントで言えた。明日は、ヒントなしでもう一度。" in shownTexts())
+        assertEquals(today + 1, store.recallDay("keigo1"))
+        press("まだだった")
+        assertTrue("明日、ホームでもう一度" in shownTexts())
+    }
+
+    @Test fun doubleTapOnNextDoesNotSkipTheFollowingQuestion() {
+        val first = launchWithQuestion("keigo1")
+        val store = ProgressStore(first)
+        store.sessionsDone = 1
+        store.saveSession(requireNotNull(store.loadSession()).copy(
+            items = listOf("keigo1", "keigo2", "keigo3").map { ProgressStore.SavedItem(it, Questions.byId(it)!!.choices.indices.toList()) },
+            results = "..."))
+        first.finish()
+        val a = launch()
+        click(a, Questions.byId("keigo1")!!.answerText)
+        click(a, "次へ")
+        click(a, "とばす")
+        assertEquals(1, store.loadSession()!!.index)
+        assertEquals("1..", store.loadSession()!!.results)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+        click(a, "とばす")
+        assertEquals(2, store.loadSession()!!.index)
+        assertEquals("1-.", store.loadSession()!!.results)
+    }
+
     @Test fun brokenBackupFileKeepsTheRecordAndGoodOneReplacesIt() {
         val a = launch()
         val store = ProgressStore(a)
@@ -980,7 +1098,10 @@ class UiVerificationTest {
         assertTrue(requireNotNull(findButton(a, "今日の5問をはじめる")).getGlobalVisibleRect(bounds))
         assertEquals(startBottom, bounds.bottom)
         click(a, "今日の5問をはじめる")
-        repeat(5) { click(a, "とばす\n間違えたことにはなりません") }
+        repeat(5) {
+            click(a, "とばす\n間違えたことにはなりません")
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+        }
         val gate = allViews(root).filterIsInstance<GateScene>().single()
         assertTrue(gate.height < root.height * 0.4f)
         val level = allViews(root).filterIsInstance<LevelMeter>().single { it.isShown }

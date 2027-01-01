@@ -33,6 +33,9 @@ internal class Look(
     val radius: Int, val ctaRadius: Int, val lineWidth: Int,
     val lightStatusIcons: Boolean,
 ) {
+    /** 入力欄の案内文。欄（option）の上で読める濃さ。 */
+    val fieldHint: Int get() = option.second and 0xFFFFFF or (0xB8 shl 24)
+
     companion object {
         private fun c(a: String, b: String, d: String) = Triple(hex(a), hex(b), hex(d))
 
