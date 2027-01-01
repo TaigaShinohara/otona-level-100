@@ -1262,7 +1262,7 @@ class MainActivity : ComponentActivity() {
 
     private fun reviewQueue(today: Long, states: Map<String, ReviewLogic.State>) =
         SessionDesign.reviewQueue(Questions.pool, states, store.confirmationIds(),
-            today, allowSpotCheck = store.lastSpotCheckDay != today)
+            today, store.lastSpotCheckDay)
 
     private fun practicePool(states: Map<String, ReviewLogic.State>, today: Long) =
         Questions.pool.filter { q -> states[q.id]?.let { ReviewLogic.isWeak(it) && it.dueDay > today } == true }
@@ -1311,6 +1311,13 @@ class MainActivity : ComponentActivity() {
         val state = store.stateFor(q.id) ?: return false
         val today = ProgressStore.today()
         return ReviewLogic.isDue(state, today) && ReviewLogic.isGraduated(ReviewLogic.onAnswer(state, true, today))
+    }
+
+    /** 卒業した問題の確認。加点される回だけが当たる。 */
+    private fun spotQuiz(q: Question): Boolean {
+        if (q.type != QType.QUIZ) return false
+        val state = store.stateFor(q.id) ?: return false
+        return ReviewLogic.isGraduated(state) && countsForProgress(q, state, ProgressStore.today())
     }
 
     private fun openSession(items: List<SItem>, mode: Int) {
@@ -1476,13 +1483,14 @@ class MainActivity : ComponentActivity() {
                 showQuestion()
             }
             val finalTry = graduationQuiz(q)
-            val spoken = if (finalTry) {
-                scrollCol.addView(label("卒業試験　迷ったら明日また挑戦できるよ。", sizeSmall, look.sub))
+            val asksFirst = finalTry || spotQuiz(q)
+            val spoken = if (asksFirst) {
+                if (finalTry) scrollCol.addView(label("卒業試験　迷ったら明日また挑戦できるよ。", sizeSmall, look.sub))
                 primaryButton("言えた・4択で確かめる") { revealChoices(true) }.also {
                     scrollCol.addView(it, matchWrap(8))
                 }
             } else null
-            val reveal = secondaryButton(if (finalTry) "まだ迷う・4択を見る" else "4択を見る") { revealChoices(false) }
+            val reveal = secondaryButton(if (asksFirst) "まだ迷う・4択を見る" else "4択を見る") { revealChoices(false) }
             scrollCol.addView(reveal, matchWrap(8))
             QuestionFocus(spoken ?: reveal, scrollCol.getChildAt(0))
         } else if (controls != null) {
@@ -1803,6 +1811,8 @@ class MainActivity : ComponentActivity() {
         val isConfirmation = store.isConfirm(q.id)
         sPractice = !countsForProgress(q, before, today)
         val assisted = correct && !sIndependent && graduationQuiz(q)
+        // 覚えた問題は、選択肢を見る前に言えたときだけ確かめたことにする。
+        val unproven = correct && !sIndependent && spotQuiz(q)
         var graduated = false
         if (sPractice) {
             // An early miss can bring back the scene, never the graded question.
@@ -1812,7 +1822,7 @@ class MainActivity : ComponentActivity() {
         } else {
             if (before != null && !isConfirmation && ReviewLogic.isSpotCheckDue(before, today))
                 store.lastSpotCheckDay = today
-            if (before != null && ReviewLogic.isSpotCheckMiss(before, correct, today)) {
+            if (before != null && (unproven || ReviewLogic.isSpotCheckMiss(before, correct, today))) {
                 store.saveState(q.id, ReviewLogic.onSpotCheckMiss(before, today))
                 store.setConfirm(q.id, true)
             } else {
@@ -1840,6 +1850,7 @@ class MainActivity : ComponentActivity() {
         }
         return when {
             assisted -> "正解！ 明日は4択を見る前に言えたら卒業。"
+            unproven -> "正解！ 3日後にまた思い出そう。"
             graduated -> "この問題は卒業！"
             !sPractice && correct && (isConfirmation || before?.streak == 0) -> "今度は思い出せた！"
             else -> null
@@ -2524,7 +2535,7 @@ class MainActivity : ComponentActivity() {
         val rest = column(top = 4, bottom = 20)
         val cycle = "間違えた問題は翌日以降に出ます。3回続けて正解すると卒業です。"
         val guide = quietButton("復習のしくみ") {
-            notice("復習のしくみ", cycle + "最後の4択は、選択肢を見る前に言えたら「言えた」を選んで答えよう。") { close ->
+            notice("復習のしくみ", cycle + "覚えた問題も、ときどき1問だけ戻ります。卒業の回と戻ってきた回は、選択肢を見る前に言えたら「言えた」を選んで答えよう。") { close ->
                 if (weak.isNotEmpty()) addView(label("自主練は加点なし。正解しても間違えても、卒業までの回数と復習日は変わりません。", sizeBody, look.sub, bodyLeading = true))
                 if (store.notebookFound) addView(notebookButton({
                     book.available(level).lastOrNull { it.section == "覚える工夫" }?.id

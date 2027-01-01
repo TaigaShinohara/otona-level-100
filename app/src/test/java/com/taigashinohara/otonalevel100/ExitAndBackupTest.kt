@@ -66,7 +66,7 @@ class ExitAndBackupTest {
     @Test fun thirtyDaysMeetEveryGenre() {
         val states = mutableMapOf<String, ReviewLogic.State>()
         for (day in 1..30L) {
-            val queue = SessionDesign.reviewQueue(Questions.pool, states, emptySet(), day, true)
+            val queue = SessionDesign.reviewQueue(Questions.pool, states, emptySet(), day, Long.MIN_VALUE)
             SessionDesign.pickDaily(Questions.all, states, queue, emptyList(), 5, 20, day.toInt(), false, Random(day), MustKnow.ids)
                 .forEach { q -> states[q.id] = ReviewLogic.onAnswer(states[q.id] ?: ReviewLogic.initial(day), true, day) }
         }

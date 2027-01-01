@@ -20,9 +20,30 @@ class MustKnowTest {
     private fun daily(
         pool: List<Question>, states: Map<String, ReviewLogic.State>, size: Int = 5,
         seasonal: List<Question> = emptyList(), seed: Int = 1,
+        lastSpot: Long = today,
     ) = SessionDesign.pickDaily(pool, states,
-        SessionDesign.reviewQueue(pool, states, emptySet(), today, true),
+        SessionDesign.reviewQueue(pool, states, emptySet(), today, lastSpot),
         seasonal, size, 20, 20, false, Random(seed), must).map { it.id }
+
+    private val alumni = mapOf("n1" to ReviewLogic.State(3, today - 9, 3))
+
+    @Test fun aSpotCheckTakesAReviewPlaceEveryOtherDayAndNeverAMustPlace() {
+        for (seed in 1..20) {
+            val before = daily(pool, due(8), seed = seed)
+            val picked = daily(pool, due(8) + alumni, seed = seed, lastSpot = today - 2)
+            assertTrue("n1" in picked)
+            assertEquals(before.count { it in must }, picked.count { it in must })
+            assertEquals(before.count { it in due(8) } - 1, picked.count { it in due(8) })
+            assertTrue("n1" !in daily(pool, due(8) + alumni, seed = seed, lastSpot = today - 1))
+            assertTrue("n1" !in daily(pool, due(8) + alumni, seed = seed, lastSpot = today))
+        }
+    }
+
+    @Test fun theSpotCheckRestsOnHeavyDaysAndInShortSets() {
+        assertTrue("n1" in daily(pool, due(15) + alumni, lastSpot = Long.MIN_VALUE))
+        assertTrue("n1" !in daily(pool, due(16) + alumni, lastSpot = Long.MIN_VALUE))
+        assertTrue("n1" !in daily(pool, due(8) + alumni, size = 3, lastSpot = Long.MIN_VALUE))
+    }
 
     @Test fun everyIdIsABaseQuestion() {
         val known = Questions.all.map { it.id }.toSet()

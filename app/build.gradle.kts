@@ -50,8 +50,8 @@ android {
         applicationId = "com.taigashinohara.otonalevel100"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "0.26.1"
+        versionCode = 35
+        versionName = "0.27.0"
     }
 
     signingConfigs {
