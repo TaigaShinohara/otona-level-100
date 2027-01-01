@@ -120,8 +120,9 @@ object ReviewLogic {
      * A graduated question missed its spot check (v0.18.0, 案1): graduation
      * is KEPT — the bookshelf never loses a book — and the question simply
      * comes back in a few days to confirm. Answering it correctly then
-     * resumes the normal +21-day spot-check cycle via [onAnswer]; missing
-     * again just reschedules the confirmation.
+     * resumes the normal spot-check cycle via [onAnswer]; missing again just
+     * reschedules the confirmation. A correct pick made only after seeing the
+     * choices takes the same road: it does not show the answer is remembered.
      */
     fun onSpotCheckMiss(state: State, today: Long): State =
         state.copy(dueDay = today + SPOT_CONFIRM_DAYS)
@@ -151,9 +152,11 @@ object ReviewLogic {
 
     /**
      * Spot check (design: 卒業後は「たまに抜き打ちで再登場」). A graduated
-     * question becomes spot-check due when its dueDay arrives (21 days after
-     * the last correct answer). Answered correctly it stays graduated and the
-     * next spot check is scheduled +21 days via [onAnswer]; answered wrong
+     * question becomes spot-check due when its dueDay arrives (7 days
+     * after graduating without a miss, in box 3; 21 days when the question was
+     * missed on the way, because it then graduates from box 4). Recalled
+     * correctly it stays graduated and the next spot check is scheduled +21
+     * days via [onAnswer]; answered wrong
      * it stays graduated too (v0.18.0, 案1) and only asks for a confirmation
      * a few days later — see [onSpotCheckMiss].
      */
@@ -293,7 +296,11 @@ object SessionDesign {
         return picked
     }
 
-    data class ReviewQueue(val required: List<Question>, val spotCheck: Question?) {
+    /** この数を超えて復習がたまった日は、抜き打ちの優先枠を休む。 */
+    const val SPOT_REST_REVIEWS = 15
+
+    /** [spotFirst]：今日の5問のうち1問を、通常の復習より先に抜き打ちへ回す日。 */
+    data class ReviewQueue(val required: List<Question>, val spotCheck: Question?, val spotFirst: Boolean = false) {
         val questions: List<Question> get() = required + listOfNotNull(spotCheck)
     }
 
@@ -302,7 +309,7 @@ object SessionDesign {
         states: Map<String, ReviewLogic.State>,
         confirmations: Set<String>,
         today: Long,
-        allowSpotCheck: Boolean,
+        lastSpotCheckDay: Long,
     ): ReviewQueue {
         val due = pool.filter { question -> states[question.id]?.let { state ->
             ReviewLogic.isDue(state, today) || ReviewLogic.isSpotCheckDue(state, today)
@@ -310,7 +317,11 @@ object SessionDesign {
         val (required, alumni) = due.partition { question ->
             question.id in confirmations || !ReviewLogic.isGraduated(states.getValue(question.id))
         }
-        return ReviewQueue(required, if (allowSpotCheck) alumni.firstOrNull() else null)
+        // 抜き打ちは1日1問まで。優先枠は、前回から2日以上たった日だけ。
+        val spotCheck = if (lastSpotCheckDay == today) null else alumni.firstOrNull()
+        val rested = lastSpotCheckDay != today - 1
+        return ReviewQueue(required, spotCheck,
+            spotFirst = spotCheck != null && rested && required.size <= SPOT_REST_REVIEWS)
     }
 
     /**
@@ -319,6 +330,8 @@ object SessionDesign {
      * [MustKnow.slots] places free, so a run of heavy review days cannot lock
      * them out. The oldest reviews still fill the rest; any left over stay due.
      * The first new place goes to the genre met least, the others to [worries].
+     * On a [ReviewQueue.spotFirst] day one place of a five-question set checks a
+     * graduated question. It comes out of the reviews, never the must-know places.
      */
     fun pickDaily(
         pool: List<Question>,
@@ -337,8 +350,9 @@ object SessionDesign {
         val mustSlots = minOf(MustKnow.slots(size, reviews.required.size), mustFresh.size)
         val openSlots = size - mustSlots
         val usualReviewSlots = minOf(if (returning) 3 else 2, openSlots)
-        val required = reviews.required.take(openSlots)
-        val reviewItems = if (required.size < usualReviewSlots) {
+        val spotFirst = reviews.spotFirst && size >= 5
+        val required = reviews.required.take(if (spotFirst) openSlots - 1 else openSlots)
+        val reviewItems = if (spotFirst || required.size < usualReviewSlots) {
             required + listOfNotNull(reviews.spotCheck)
         } else required
         val selected = reviewItems.toMutableList()

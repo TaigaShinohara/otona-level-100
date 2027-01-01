@@ -264,10 +264,10 @@ class SessionDesignTest {
             "q8" to ReviewLogic.State(2, 7, 2),
         )
         val confirmations = setOf("q5")
-        val queue = SessionDesign.reviewQueue(questions, states, confirmations, 10, allowSpotCheck = true)
+        val queue = SessionDesign.reviewQueue(questions, states, confirmations, 10, lastSpotCheckDay = 9)
         assertEquals(listOf("q5", "q4", "q6", "q7", "q8", "q3"), queue.required.map { it.id })
         assertEquals("q1", queue.spotCheck?.id)
-        assertEquals(null, SessionDesign.reviewQueue(questions, states, confirmations, 10, false).spotCheck)
+        assertEquals(null, SessionDesign.reviewQueue(questions, states, confirmations, 10, 10).spotCheck)
 
         val daily = SessionDesign.pickDaily(questions, states, queue, emptyList(), 5, 1, 0, false)
         assertEquals(listOf("q5", "q4", "q6", "q7", "q8"), daily.map { it.id })
@@ -276,7 +276,7 @@ class SessionDesignTest {
     @Test fun aGraduatedSpotCheckFitsWhenRegularReviewsAreLight() {
         val questions = (1..8).map { q("q$it", 1) }
         val states = mapOf("q1" to ReviewLogic.State(3, 1, 3), "q2" to ReviewLogic.State(3, 2, 3))
-        val queue = SessionDesign.reviewQueue(questions, states, emptySet(), 10, true)
+        val queue = SessionDesign.reviewQueue(questions, states, emptySet(), 10, 9)
         val daily = SessionDesign.pickDaily(questions, states, queue, emptyList(), 5, 1, 0, false)
         assertEquals(5, daily.distinct().size)
         assertEquals(listOf("q1"), daily.map { it.id }.filter { it in states })

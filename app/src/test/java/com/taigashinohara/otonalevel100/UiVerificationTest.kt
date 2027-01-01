@@ -1356,15 +1356,60 @@ class UiVerificationTest {
         click(activity, "復習")
         assertTrue(texts(activity).any { it.contains("今日は1問だけ戻っています") })
         click(activity, "1問を復習する")
-        click(activity, "4択を見る")
+        click(activity, "言えた・4択で確かめる")
         assertEquals("keigo1", store.loadSession()?.items?.single()?.qid)
         val question = requireNotNull(Questions.byId("keigo1"))
         click(activity, question.choices[question.answerIndex])
         assertEquals(today, store.lastSpotCheckDay)
+        assertEquals(ReviewLogic.State(4, today + 21, 4), store.stateFor("keigo1"))
+        assertFalse(store.isConfirm("keigo1"))
         click(activity, "結果を見る")
         click(activity, "復習")
         assertFalse(texts(activity).any { it.contains("今日は1問だけ戻っています") })
         assertEquals(today - 1, store.stateFor("keigo2")?.dueDay)
+    }
+
+    @Test
+    fun aSpotCheckPickedFromTheChoicesComesBackInThreeDays() {
+        val first = launch()
+        val store = ProgressStore(first)
+        val today = ProgressStore.today()
+        val state = ReviewLogic.State(3, today - 2, 3)
+        val q = requireNotNull(Questions.byId("keigo1"))
+        store.saveState(q.id, state)
+        click(first, "復習")
+        click(first, "1問を復習する")
+        assertFalse(texts(first).any { "卒業試験" in it })
+        capture(first, "spot-check-before-choices")
+        click(first, "まだ迷う・4択を見る")
+        click(first, q.answerText)
+        assertNoCollapse(first, "3日後にまた思い出そう")
+        capture(first, "spot-check-unproven")
+        // 覚えた数は減らず、点も入る。確かめたことにはしない。
+        assertEquals(state.copy(dueDay = today + 3), store.stateFor(q.id))
+        assertTrue(store.isConfirm(q.id) && ReviewLogic.isGraduated(store.stateFor(q.id)!!))
+        assertEquals(today, store.lastSpotCheckDay)
+        assertTrue(store.xp > 0)
+        click(first, "結果を見る")
+        first.finish()
+
+        // 「要確認」で戻った回も同じ。言えて正解したときに、はじめて片づく。
+        fun confirm(button: String): ReviewLogic.State {
+            store.clearSession()
+            store.saveState(q.id, state.copy(dueDay = today))
+            val a = launch()
+            click(a, "復習")
+            click(a, "1問を復習する")
+            click(a, button)
+            click(a, q.answerText)
+            click(a, "結果を見る")
+            a.finish()
+            return store.stateFor(q.id)!!
+        }
+        assertEquals(today + 3, confirm("まだ迷う・4択を見る").dueDay)
+        assertTrue(store.isConfirm(q.id))
+        assertEquals(today + 21, confirm("言えた・4択で確かめる").dueDay)
+        assertFalse(store.isConfirm(q.id))
     }
 
     private fun contrastBetween(a: Int, b: Int): Double {
